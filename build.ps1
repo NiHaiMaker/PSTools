@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-# 每个 <Id>-Windows 目录对应一个独立的工具。目录名同时决定 ZIP 中的根目录。
+# 每个 <Id>-Windows 目录对应一个独立的工具。目录名同时作为嵌入资源前缀。
 function Get-PSToolsCatalog([string]$SelectedId) {
     $dirs = Get-ChildItem -LiteralPath $PSScriptRoot -Directory -Filter '*-Windows' | Sort-Object Name
     $ids = @{}
@@ -33,7 +33,7 @@ function Get-PSToolsCatalog([string]$SelectedId) {
         $seen = @{}
         foreach ($file in $manifest.files) {
             # 只接受相对路径，拒绝重复文件、个人配置和素材。
-            if ($file -isnot [string] -or !$file.Length -or $file -match '[\\:*?"<>|\x00-\x1f]|^/|//|/$|[ .](/|$)' -or
+            if ($file -isnot [string] -or !$file.Length -or $file -match '[\\,:*?"<>|\x00-\x1f]|^/|//|/$|[ .](/|$)' -or
                 $file -match '(^|/)(options|current|recent)\.txt$|\.(psd|psb|jsx|jsxbin|exe|dll|atn|zip|png|jpe?g|pdb)$' -or $seen.ContainsKey($file)) {
                 throw "Invalid package entry in $id - $file"
             }
@@ -64,8 +64,9 @@ function ConvertTo-CSharpString([string]$Value) {
     return '@"' + $Value.Replace('"','""') + '"'
 }
 
-$dist = Join-Path $PSScriptRoot 'dist'
-$work = Join-Path $dist $package
+$obj = Join-Path $PSScriptRoot 'obj'
+$work = Join-Path $obj $package
+$dist = if ($Tool) { Join-Path $obj 'standalone' } else { Join-Path $PSScriptRoot 'dist' }
 [IO.Directory]::CreateDirectory($work) | Out-Null
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $reader = Join-Path $PSScriptRoot 'Shared\PsdReader.cs'
@@ -76,7 +77,7 @@ if ($LASTEXITCODE) { throw 'Could not compile PSD reader tests.' }
 if ($LASTEXITCODE) { throw 'PSD reader tests failed.' }
 
 
-$entries = [ordered]@{}
+$resources = @()
 $sources = @($reader, (Join-Path $PSScriptRoot 'Shared\Shell.cs'))
 $lines = @('internal static class Catalog { internal static readonly ToolSpec[] All = new ToolSpec[] {')
 $panels = @{}
@@ -89,7 +90,7 @@ foreach ($module in $catalog) {
     $sources += @(Get-ChildItem -LiteralPath "$($dir.FullName)\Source" -File -Filter '*.cs' | ForEach-Object FullName)
 
     Write-Host "Building $($module.Id) $($module.Version)"
-    $out = Join-Path $dist $module.Id
+    $out = Join-Path $obj $module.Id
     [IO.Directory]::CreateDirectory($out) | Out-Null
     $build = Join-Path $dir.FullName 'build.ps1'
     if (Test-Path -LiteralPath $build -PathType Leaf) {
@@ -107,7 +108,7 @@ foreach ($module in $catalog) {
             }
         }
         if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing package file: $path" }
-        $entries.Add("$($dir.Name)/$file", $path)
+        $resources += "/resource:$path,$($dir.Name)/$file"
     }
 }
 
@@ -115,27 +116,13 @@ $lines += '}; }'
 $registry = Join-Path $work 'Catalog.cs'
 $lines | Set-Content -LiteralPath $registry -Encoding UTF8
 $name = if ($Tool) { $catalog[0].Entry } else { 'PSTools.exe' }
-$exe = Join-Path $dist $name
-& $csc /nologo /optimize+ /platform:x64 /target:winexe /codepage:65001 "/out:$exe" $registry @sources
+# 测试程序、生成的注册表和编译中的程序只在 obj 中，发布目录只接收完整 EXE。
+$compiled = Join-Path $work $name
+& $csc /nologo /optimize+ /platform:x64 /target:winexe /codepage:65001 "/out:$compiled" $registry @sources @resources
 if ($LASTEXITCODE) { throw "Could not compile $name" }
-$entries.Add($name, $exe)
 
-# 先完成全部构建和检查。临时 ZIP 写入成功后再替换同名包。
-Add-Type -AssemblyName System.IO.Compression
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = Join-Path $dist "$package-Windows-x64.zip"
-$tmp = Join-Path $dist ([IO.Path]::GetRandomFileName())
-try {
-    $archive = [IO.Compression.ZipFile]::Open($tmp, [IO.Compression.ZipArchiveMode]::Create)
-    try {
-        foreach ($entry in $entries.GetEnumerator()) {
-            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $entry.Value, $entry.Key) | Out-Null
-        }
-    } finally { $archive.Dispose() }
-    Move-Item -LiteralPath $tmp -Destination $zip -Force
-} finally {
-    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp }
-}
-$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-"$hash  $([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
-Write-Host "$zip  SHA256 $hash"
+[IO.Directory]::CreateDirectory($dist) | Out-Null
+$exe = Join-Path $dist $name
+Move-Item -LiteralPath $compiled -Destination $exe -Force
+$hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+Write-Host "$exe  SHA256 $hash"

@@ -5,7 +5,7 @@ Add-Type -AssemblyName System.Drawing
 $dist = Join-Path $PSScriptRoot '../dist'
 $suite = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$dist/PSTools.exe"))
 $export = $suite.GetType('FastExport', $true).GetMethod('Export')
-$helpers = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$dist/PSTools/PsdReaderTests.exe"))
+$helpers = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$PSScriptRoot/../obj/PSTools/PsdReaderTests.exe"))
 $writer = $helpers.GetType('PsdReaderTests', $true)
 $fixture = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'PSTools-export-' + [guid]::NewGuid().ToString('N'))
 $source = [IO.Path]::Combine($fixture,'测试文件.psd')

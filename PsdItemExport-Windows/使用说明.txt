@@ -1,6 +1,6 @@
 物品快速导出 2.1.1
 
-解压后双击 PSTools.exe，在左侧选「物品快速导出」。单工具包可直接运行 ItemExport.exe。
+双击 PSTools.exe，在左侧选「物品快速导出」。
 需要 Windows x64 与 .NET Framework 4.8。无需 Photoshop，不安装动作，不改动原稿。
 
 基本操作

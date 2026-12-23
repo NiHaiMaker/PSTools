@@ -1,11 +1,11 @@
 ﻿# 在隔离目录中模拟两个工具，不修改实际发布目录。
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-Add-Type -AssemblyName System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.Windows.Forms
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('PSTools-test-' + [guid]::NewGuid().ToString('N'))
 $entry = Join-Path $fixture 'build.ps1'
-$full = Join-Path $fixture 'dist/PSTools-Windows-x64.zip'
-$single = Join-Path $fixture 'dist/Alpha-Windows-x64.zip'
+$full = Join-Path $fixture 'dist/PSTools.exe'
+$single = Join-Path $fixture 'obj/standalone/Alpha.exe'
 
 function Assert-Result($ok, $description) {
     if (!$ok) { throw "FAILED: $description" }
@@ -17,20 +17,39 @@ function Set-ToolFiles([string]$id, [string[]]$files) {
         Set-Content -LiteralPath "$fixture/$id-Windows/tool.json" -Encoding UTF8
 }
 
-function Test-Package($path, $expected) {
-    $archive = [IO.Compression.ZipFile]::OpenRead($path)
-    try {
-        $actual = @($archive.Entries | ForEach-Object { $_.FullName })
-        Assert-Result (($actual -join ',') -ceq ($expected -join ',')) "Exact ZIP entries for $([IO.Path]::GetFileName($path))"
-    } finally { $archive.Dispose() }
-    $hash = (Get-FileHash -LiteralPath $path).Hash
-    Assert-Result ((Get-Content -LiteralPath "$path.sha256") -eq "$hash  $([IO.Path]::GetFileName($path))") 'Checksum and filename'
+function Assert-OnlySuite {
+    $outputs = @([IO.Directory]::GetFileSystemEntries((Join-Path $fixture 'dist')))
+    Assert-Result ($outputs.Count -eq 1 -and $outputs[0] -eq $full -and [IO.File]::Exists($full)) 'dist contains only PSTools.exe'
+}
+
+function Test-Executable([string]$path, [string[]]$expected) {
+    Assert-OnlySuite
+    $name = [IO.Path]::GetFileName($path)
+    # 从字节加载，不占用后续编译或清理时需要替换的文件。
+    $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($path))
+    $actual = @($assembly.GetManifestResourceNames() | Sort-Object)
+    Assert-Result (($actual -join '|') -ceq (($expected | Sort-Object) -join '|')) "Exact resource names in $name"
+    foreach ($key in $expected) {
+        $stream = $assembly.GetManifestResourceStream($key)
+        $buffer = [IO.MemoryStream]::new()
+        try {
+            $stream.CopyTo($buffer)
+            $source = [IO.File]::ReadAllBytes((Join-Path $fixture $key))
+            Assert-Result ([Convert]::ToBase64String($buffer.ToArray()) -ceq [Convert]::ToBase64String($source)) "Embedded bytes of $key"
+        } finally {
+            $buffer.Dispose()
+            $stream.Dispose()
+        }
+    }
+    Assert-Result ($null -ne $assembly.GetType('AlphaPanel')) "Alpha included in $name"
+    Assert-Result (($null -ne $assembly.GetType('BetaPanel')) -eq ($path -eq $full)) "Beta only included in suite ($name)"
 }
 
 function Test-RejectedBuild([string]$message) {
     $caught = $null
     try { & $entry } catch { $caught = $_.Exception.Message }
     Assert-Result ($caught -like "*$message*") "Reject $message"
+    Assert-OnlySuite
     Assert-Result ((Get-FileHash -LiteralPath $full).Hash -eq $baseline) 'Retain previous suite'
 }
 
@@ -54,11 +73,11 @@ try {
     $ids = @(& $entry -List | ForEach-Object { $_.Id })
     Assert-Result (($ids -join ',') -ceq 'Alpha,Beta') 'Stable discovery order'
     & $entry
-    Test-Package $full @('Alpha-Windows/Guide.txt','Beta-Windows/Guide.txt','Beta-Windows/generated.txt','PSTools.exe')
+    Test-Executable $full @('Alpha-Windows/Guide.txt','Beta-Windows/Guide.txt','Beta-Windows/generated.txt')
     $baseline = (Get-FileHash -LiteralPath $full).Hash
     Set-Content -LiteralPath $hook -Value 'throw "Module test failure"'
     & $entry -Tool Alpha
-    Test-Package $single @('Alpha-Windows/Guide.txt','Alpha.exe')
+    Test-Executable $single @('Alpha-Windows/Guide.txt')
     Assert-Result ((Get-FileHash -LiteralPath $full).Hash -eq $baseline) 'Single tool leaves suite untouched'
     Test-RejectedBuild 'Module test failure'
     Remove-Item -LiteralPath $hook
@@ -69,7 +88,7 @@ try {
         Test-RejectedBuild 'Invalid package entry'
     }
     & $entry -Tool Alpha
-    Test-Package $single @('Alpha-Windows/Guide.txt','Alpha.exe')
+    Test-Executable $single @('Alpha-Windows/Guide.txt')
 } finally {
     $resolved = (Resolve-Path -LiteralPath $fixture).Path
     if ($resolved -eq $fixture -and (Split-Path $resolved -Leaf) -match '^PSTools-test-[0-9a-f]{32}$') {

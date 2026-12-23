@@ -116,6 +116,12 @@ function New-SamplePsd([string]$file) {
 $exe = Join-Path $PSScriptRoot '../dist/PSTools.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Build the full PSTools suite first.' }
 $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
+$readHelp = $assembly.GetType('ToolsWindow', $true).GetMethod('ReadHelp', [Reflection.BindingFlags]'NonPublic,Static')
+foreach ($id in 'PsdItemExport', 'LayerPreview') {
+    $title = if ($id -eq 'PsdItemExport') { '物品快速导出' } else { '图层预览' }
+    $helpText = $readHelp.Invoke($null, @($id))
+    Assert-UiResult ($helpText.StartsWith($title) -and $helpText.Contains('PSD')) "Embedded UTF-8 help for $id"
+}
 $flags = [Reflection.BindingFlags]'NonPublic,Public,Instance'
 $ctor = $assembly.GetType('ToolsWindow', $true).GetConstructor($flags, $null, [type[]]@([string],[string]), $null)
 if (!$ctor) { throw 'Missing ToolsWindow(initial, dataRoot).' }
@@ -146,6 +152,9 @@ try {
     $choose = $window.Controls.Find('ChooseFile', $true)[0]
     $window.Size = $window.MinimumSize
     [Windows.Forms.Application]::DoEvents()
+    $help = $window.Controls.Find('ToolHelp', $true)[0]
+    Assert-UiResult ($help.CanSelect -and $help.Parent.ClientRectangle.Contains($help.Bounds) -and
+        $help.AccessibleName -eq '物品快速导出使用说明') 'Export help is available at minimum size'
     Assert-UiResult ($choose.Visible -and $choose.Parent.ClientRectangle.Contains($choose.Bounds)) 'File button is in view at minimum width'
     Assert-UiResult ($choose.Left -gt $source.Parent.Right) 'File path does not cover the button'
     $data = [Windows.Forms.DataObject]::new()
@@ -156,6 +165,7 @@ try {
     Assert-UiResult ([IO.File]::ReadAllText((Join-Path $fixture 'recent.txt')) -eq $sample) 'Isolated recent file'
 
     Select-UiTool $window 'LayerPreview'
+    Assert-UiResult ($help.AccessibleName -eq '图层预览使用说明') 'Help follows the selected tool'
     $list = Get-VisibleChild $window ([Windows.Forms.ListBox])
     Assert-UiResult ($null -ne $list -and !$number.Visible) 'Preview replaces export controls'
     $timer = [Diagnostics.Stopwatch]::StartNew()

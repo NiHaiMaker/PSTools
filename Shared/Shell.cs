@@ -54,7 +54,8 @@ internal sealed class ToolsWindow : Form
     readonly Panel workspace = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
     readonly Label heading, description, version;
     readonly TextBox path;
-    readonly Button choose;
+    readonly Button choose, help;
+    ToolSpec currentTool;
     readonly string recent;
 
     Label Caption(Control parent, string text, int x, int y, int width, int height, float size, Color color, bool bold = false)
@@ -95,6 +96,15 @@ internal sealed class ToolsWindow : Form
         Caption(nav, "工具", 21, 87, 142, 24, 9, Color.FromArgb(157, 178, 206));
         var footer = Caption(nav, "●   本地处理", 19, 552, 164, 30, 9, Color.FromArgb(129, 219, 191));
         footer.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+        help = new Button {
+            Name = "ToolHelp", Text = "使用说明", Bounds = new Rectangle(12, 506, 164, 36),
+            Anchor = AnchorStyles.Left | AnchorStyles.Bottom, FlatStyle = FlatStyle.Flat,
+            ForeColor = Color.White, BackColor = Navy, Cursor = Cursors.Hand
+        };
+        help.FlatAppearance.BorderColor = Color.FromArgb(69, 88, 113);
+        help.FlatAppearance.MouseOverBackColor = Color.FromArgb(47, 71, 107);
+        help.Click += delegate { ShowToolHelp(currentTool); };
+        nav.Controls.Add(help);
 
         var top = new Panel { Dock = DockStyle.Top, Size = new Size(698, 173) };
         main.Controls.Add(workspace);
@@ -131,7 +141,7 @@ internal sealed class ToolsWindow : Form
         DragDrop += OnDropFile;
         path.DragDrop += OnDropFile;
         var list = new FlowLayoutPanel {
-            Bounds = new Rectangle(0, 116, nav.Width, nav.Height - 180), WrapContents = false, AutoScroll = true,
+            Bounds = new Rectangle(0, 116, nav.Width, help.Top - 126), WrapContents = false, AutoScroll = true,
             FlowDirection = FlowDirection.TopDown, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Bottom
         };
         nav.Controls.Add(list);
@@ -183,10 +193,45 @@ internal sealed class ToolsWindow : Form
         }
         foreach (var pair in panels) pair.Value.Visible = pair.Key == spec;
         foreach (var pair in buttons) pair.Value.BackColor = pair.Key == spec ? Accent : Navy;
+        currentTool = spec;
+        help.AccessibleName = spec.Title + "使用说明";
         heading.Text = spec.Title;
         version.Text = "v" + spec.Version;
         description.Text = spec.Description;
         pane.BringToFront();
+    }
+
+    internal static string ReadHelp(string id)
+    {
+        using (var stream = typeof(ToolsWindow).Assembly.GetManifestResourceStream(id + "-Windows/使用说明.txt")) {
+            if (stream == null) return "当前版本未包含此工具的使用说明。";
+            using (var reader = new StreamReader(stream, System.Text.Encoding.UTF8))
+                return reader.ReadToEnd();
+        }
+    }
+
+    void ShowToolHelp(ToolSpec spec)
+    {
+        using (var dialog = new Form {
+            Text = spec.Title + " · 使用说明", Font = Font, BackColor = Color.White,
+            StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false,
+            ClientSize = new Size(640, 460), MinimumSize = new Size(400, 280),
+            AutoScaleMode = AutoScaleMode.Dpi, Padding = new Padding(20)
+        }) {
+            var text = new RichTextBox {
+                Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, ReadOnly = true,
+                BackColor = Color.White, ForeColor = Ink, DetectUrls = false, Text = ReadHelp(spec.Id)
+            };
+            var bottom = new FlowLayoutPanel {
+                Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft
+            };
+            var close = new Button { Text = "关闭", Size = new Size(88, 34), DialogResult = DialogResult.Cancel };
+            bottom.Controls.Add(close);
+            dialog.Controls.Add(text);
+            dialog.Controls.Add(bottom);
+            dialog.CancelButton = close;
+            dialog.ShowDialog(this);
+        }
     }
 
     string Dropped(DragEventArgs e)

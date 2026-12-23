@@ -2,13 +2,13 @@
 
 Windows 上的独立 PSD 工具箱。选择一份已保存的 PSD，在左侧切换图层预览与批量描边导出。读取、预览、描边及写入全部在本机完成，无需安装或启动 Photoshop。
 
-**[下载 Windows x64 工具包](https://github.com/NiHaiMaker/PSTools/releases/latest/download/PSTools-Windows-x64.zip)** · [版本记录](https://github.com/NiHaiMaker/PSTools/releases) · [接入新工具](docs/architecture.md)
+**[下载 PSTools.exe（Windows x64）](https://github.com/NiHaiMaker/PSTools/releases/latest/download/PSTools.exe)** · [版本记录](https://github.com/NiHaiMaker/PSTools/releases) · [接入新工具](docs/architecture.md)
 
 ## 使用
 
-1. 解压 `PSTools-Windows-x64.zip`，双击根目录的 **PSTools.exe**。需要 Windows x64 和 .NET Framework 4.8。程序未签名，GitHub 的 Source code 包需要自行构建。
+1. 下载后直接双击 **PSTools.exe**。需要 Windows x64 和 .NET Framework 4.8。程序未签名，GitHub 的 Source code 包需要自行构建。
 2. 点击「选择 PSD」或拖入文件。也可以把 PSD 拖到程序图标上启动。
-3. 在左侧选择工具。切换时保留当前文件及已填写的参数。
+3. 在左侧选择工具。切换时保留当前文件及已填写的参数。点击「使用说明」查看当前工具的内置帮助。
 
 | 工具 | 用途 |
 | --- | --- |
@@ -23,7 +23,7 @@ Windows 上的独立 PSD 工具箱。选择一份已保存的 PSD，在左侧切
 
 ## 从 1.x 升级
 
-请解压到新目录，直接使用新版 EXE。新版没有 Photoshop 安装脚本、动作或 COM 依赖，不读取或修改旧版安装目录。原始 PSD 保持不变。本地抗锯齿算法与旧版 Photoshop 渲染存在细微差异，建议先试导出。最近文件与导出设置保存在 `%LOCALAPPDATA%\PSTools`。
+直接运行新版 EXE。新版没有 Photoshop 安装脚本、动作或 COM 依赖，不读取或修改旧版安装目录。原始 PSD 保持不变。本地抗锯齿算法与旧版 Photoshop 渲染存在细微差异，建议先试导出。最近文件与导出设置保存在 `%LOCALAPPDATA%\PSTools`。
 
 ## 构建与测试
 
@@ -31,7 +31,7 @@ Windows 上的独立 PSD 工具箱。选择一份已保存的 PSD，在左侧切
 
 ```powershell
 .\build.ps1 -List                     # 按界面顺序列出已注册工具
-.\build.ps1                           # 生成 dist/PSTools.exe 和完整 ZIP
+.\build.ps1                           # 只发布 dist/PSTools.exe
 .\build.ps1 -Tool PsdItemExport       # 单独构建物品导出
 .\build.ps1 -Tool LayerPreview        # 单独构建图层预览
 .\tests\Build.Tests.ps1              # 验证多模块构建及打包
@@ -39,4 +39,4 @@ powershell.exe -NoProfile -File .\tests\Export.Tests.ps1
 powershell.exe -NoProfile -STA -File .\tests\Ui.Tests.ps1
 ```
 
-运行包包含一个独立 EXE 和工具说明。源代码、构建脚本及测试保存在仓库中。ZIP 旁附有 SHA-256 校验文件。
+分发时只需复制 `dist/PSTools.exe`。两个工具和使用说明均已内置。构建脚本在控制台显示 SHA-256，测试产物及单工具开发版本位于 `obj/`。
