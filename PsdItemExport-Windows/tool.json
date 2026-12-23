@@ -2,7 +2,7 @@
   "name": "物品快速导出",
   "version": "2.0.0",
   "order": 10,
-  "description": "为图层添加外描边，自动裁边并分别导出透明 PNG。",
+  "description": "按图层导出透明 PNG，可选描边、固定画布和输出目录。",
   "panel": "ExportPanel",
   "entry": "ItemExport.exe",
   "files": ["使用说明.txt"]

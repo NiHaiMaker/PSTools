@@ -14,6 +14,13 @@ public sealed class ExportPanel : UserControl
     readonly NumericUpDown pad = new NumericUpDown { Minimum = 0, Maximum = 128, Value = 2, Name = "PaddingWidth" };
     readonly TextBox hex = new TextBox { Text = "#000000", MaxLength = 7, Name = "StrokeColor" };
     readonly CheckBox skip = new CheckBox { Text = "跳过铺满画布的完全不透明底层", Checked = true, AutoSize = true };
+    readonly CheckBox stroke = new CheckBox { Name = "UseStroke", Text = "外描边（px）", Checked = true, AutoSize = true };
+    readonly CheckBox fixedCanvas = new CheckBox { Name = "UseCanvas", Text = "固定画布", AutoSize = true };
+    readonly NumericUpDown canvasWidth = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 512, Name = "CanvasWidth" };
+    readonly NumericUpDown canvasHeight = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 512, Name = "CanvasHeight" };
+    readonly ComboBox fit = new ComboBox { Name = "CanvasFit", DropDownStyle = ComboBoxStyle.DropDownList };
+    readonly TextBox output = new TextBox { Name = "OutputRoot", ReadOnly = true };
+    readonly Label hint;
     readonly Label status;
     readonly LinkLabel open;
     readonly Button swatch;
@@ -29,18 +36,19 @@ public sealed class ExportPanel : UserControl
         BackColor = Color.White;
         Size = new Size(698, 405);
         Font = new Font("Microsoft YaHei UI", 9.5f);
-        fields = new Panel { Dock = DockStyle.Top, Height = 268 };
+        fields = new Panel { Dock = DockStyle.Top, Height = 324 };
         Controls.Add(fields);
         fields.Controls.Add(new Label { Left = 2, Top = 0, Height = 1, Width = 693,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, BackColor = Color.FromArgb(227,232,240) });
-        LabelAt("外描边宽度（px）", 0, 22);
-        LabelAt("描边颜色", 203, 22);
-        LabelAt("透明留白（px）", 431, 22);
-        width.SetBounds(3, 53, 172, 30);
-        hex.SetBounds(250, 53, 153, 30);
-        pad.SetBounds(434, 53, 172, 30);
+        stroke.Location = new Point(3, 12);
+        fields.Controls.Add(stroke);
+        LabelAt("描边颜色", 203, 12);
+        LabelAt("透明留白（px）", 431, 12);
+        width.SetBounds(3, 41, 172, 30);
+        hex.SetBounds(250, 41, 153, 30);
+        pad.SetBounds(434, 41, 212, 30);
         fields.Controls.AddRange(new Control[] { width, hex, pad });
-        swatch = new Button { Left = 206, Top = 53, Width = 36, Height = hex.Height, FlatStyle = FlatStyle.Flat,
+        swatch = new Button { Left = 206, Top = 41, Width = 36, Height = hex.Height, FlatStyle = FlatStyle.Flat,
             BackColor = Color.Black, Cursor = Cursors.Hand, AccessibleName = "选择描边颜色" };
         swatch.FlatAppearance.BorderColor = Color.Silver;
         swatch.Click += delegate {
@@ -51,24 +59,71 @@ public sealed class ExportPanel : UserControl
         };
         hex.TextChanged += delegate { if (ValidColor()) swatch.BackColor = ColorTranslator.FromHtml("#" + ColorCode()); };
         fields.Controls.Add(swatch);
-        skip.Location = new Point(3, 104);
-        fields.Controls.Add(skip);
-        var hint = LabelAt("仅处理可见图层，忽略原有样式。每次在 PSD 旁新建文件夹，同名图片自动编号。", 0, 137);
-        hint.Width = 640;
+        fixedCanvas.Location = new Point(3, 83);
+        LabelAt("宽 × 高（px）", 130, 83).ForeColor = Muted;
+        LabelAt("内容适配", 347, 83);
+        canvasWidth.SetBounds(3, 112, 145, 26);
+        LabelAt("×", 158, 113).Width = 24;
+        canvasHeight.SetBounds(182, 112, 145, 26);
+        fit.Items.AddRange(new string[] { "只缩小，不放大", "等比缩放，可放大", "原尺寸居中，超出裁剪" });
+        fit.SelectedIndex = 0;
+        fit.SetBounds(350, 111, 296, 26);
+        skip.Location = new Point(3, 155);
+        hint = LabelAt("", 270, 156);
+        hint.Width = 378;
         hint.ForeColor = Muted;
+        fields.Controls.AddRange(new Control[] { fixedCanvas, canvasWidth, canvasHeight, fit, skip });
+        stroke.CheckedChanged += UpdateMode;
+        fixedCanvas.CheckedChanged += UpdateMode;
+        fit.SelectedIndexChanged += UpdateMode;
+        LabelAt("输出目录", 0, 195);
+        LabelAt("每次新建子目录，同名图片自动编号", 95, 195).Width = 500;
+        output.SetBounds(3, 224, 428, 28);
+        output.BackColor = Color.FromArgb(243,246,250);
+        output.ForeColor = Muted;
+        fields.Controls.Add(output);
+        var browse = ActionButton("选择目录…", 444, false);
+        browse.SetBounds(444, 221, 100, 31);
+        var reset = ActionButton("跟随 PSD", 552, false);
+        reset.SetBounds(552, 221, 94, 31);
+        browse.Click += delegate {
+            using (var picker = new FolderBrowserDialog { Description = "选择导出文件夹的存放位置" }) {
+                if (Directory.Exists(output.Text)) picker.SelectedPath = output.Text;
+                if (picker.ShowDialog(this) == DialogResult.OK) SetOutput(picker.SelectedPath);
+            }
+        };
+        reset.Click += delegate { SetOutput(""); };
+        SetOutput("");
         var trial = ActionButton("试导出第一张", 3, false);
         var all = ActionButton("导出全部", 187, true);
         trial.Click += delegate { Run(true); };
         all.Click += delegate { Run(false); };
-        status = new Label { Bounds = new Rectangle(2, 280, 672, 42), ForeColor = Muted, AutoEllipsis = true,
+        status = new Label { Bounds = new Rectangle(2, 329, 672, 28), ForeColor = Muted, AutoEllipsis = true,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false };
-        open = new LinkLabel { Bounds = new Rectangle(2, 326, 660, 32), AutoEllipsis = true, LinkColor = Blue,
+        open = new LinkLabel { Bounds = new Rectangle(2, 360, 660, 32), AutoEllipsis = true, LinkColor = Blue,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false };
         open.LinkClicked += delegate { if (Directory.Exists(result)) Process.Start("explorer.exe", "\"" + result + "\""); };
         Controls.AddRange(new Control[] { status, open });
         context.FileChanged += ResetOutput;
         ResetOutput(null, EventArgs.Empty);
         ReadOptions();
+        UpdateMode(null, EventArgs.Empty);
+    }
+
+    void SetOutput(string value)
+    {
+        output.Tag = value;
+        output.Text = value.Length == 0 ? "与 PSD 源文件同目录" : value;
+        output.SelectionStart = output.TextLength;
+        output.ScrollToCaret();
+    }
+
+    void UpdateMode(object sender, EventArgs args)
+    {
+        width.Enabled = hex.Enabled = swatch.Enabled = stroke.Checked;
+        canvasWidth.Enabled = canvasHeight.Enabled = fit.Enabled = fixedCanvas.Checked;
+        hint.Text = !fixedCanvas.Checked ? "自动裁边，按内容大小加留白" :
+            fit.SelectedIndex == 2 ? "原尺寸居中，超出留白内框的部分会被裁掉" : "含描边等比适配，居中并保留四周留白";
     }
 
     Label LabelAt(string text, int x, int y)
@@ -80,7 +135,7 @@ public sealed class ExportPanel : UserControl
 
     Button ActionButton(string text, int x, bool primary)
     {
-        var button = new Button { Text = text, Left = x, Top = 196, Width = 170, Height = 43,
+        var button = new Button { Text = text, Left = x, Top = 269, Width = 170, Height = 43,
             FlatStyle = FlatStyle.Flat, BackColor = primary ? Blue : Color.White,
             ForeColor = primary ? Color.White : Blue, Cursor = Cursors.Hand };
         button.FlatAppearance.BorderColor = primary ? Blue : Color.FromArgb(187,204,228);
@@ -103,9 +158,18 @@ public sealed class ExportPanel : UserControl
         try {
             var saved = File.ReadAllLines(settings);
             int w, p;
-            if (saved.Length == 4 && int.TryParse(saved[0], out w) && int.TryParse(saved[2], out p) &&
+            if (saved.Length >= 4 && int.TryParse(saved[0], out w) && int.TryParse(saved[2], out p) &&
                 w >= 1 && w <= 64 && p >= 0 && p <= 128 && Regex.IsMatch(saved[1], @"\A[0-9A-F]{6}\z")) {
                 width.Value = w; hex.Text = "#" + saved[1]; pad.Value = p; skip.Checked = saved[3] == "1";
+                int cw, ch, mode;
+                if (saved.Length >= 10 && int.TryParse(saved[6], out cw) && int.TryParse(saved[7], out ch) &&
+                    int.TryParse(saved[8], out mode) && cw > 0 && cw <= 8192 && ch > 0 && ch <= 8192 &&
+                    mode >= 0 && mode < fit.Items.Count) {
+                    stroke.Checked = saved[4] == "1";
+                    fixedCanvas.Checked = saved[5] == "1";
+                    canvasWidth.Value = cw; canvasHeight.Value = ch; fit.SelectedIndex = mode;
+                    SetOutput(saved[9]);
+                }
             }
         } catch (IOException) { status.Text = "配置文件不可读，已使用默认设置。"; }
         catch (UnauthorizedAccessException) { status.Text = "没有权限读取配置，已使用默认设置。"; }
@@ -116,21 +180,35 @@ public sealed class ExportPanel : UserControl
         if (context.Busy) return;
         var source = context.FilePath;
         if (!File.Exists(source)) { status.Text = "请先选择有效的 PSD 文件。"; return; }
-        if (!ValidColor()) { status.Text = "请填写六位颜色值，例如 #2463EB。"; hex.Focus(); return; }
+        if (stroke.Checked && !ValidColor()) { status.Text = "请填写六位颜色值，例如 #2463EB。"; hex.Focus(); return; }
         int w = (int)width.Value, p = (int)pad.Value;
         bool background = skip.Checked;
-        string rgb = ColorCode();
+        bool outlined = stroke.Checked, fixedSize = fixedCanvas.Checked;
+        string rgb = ValidColor() ? ColorCode() : "000000";
+        int cw = (int)canvasWidth.Value, ch = (int)canvasHeight.Value, mode = fit.SelectedIndex;
+        string target = (string)output.Tag;
+        if (fixedSize && (cw <= 2*p || ch <= 2*p)) {
+            status.Text = "画布宽高都必须大于两倍透明留白，请调大画布或减少留白。";
+            pad.Focus();
+            return;
+        }
+        if (target.Length > 0 && !Directory.Exists(target)) {
+            status.Text = "输出目录不存在，请重新选择或点击「跟随 PSD」。";
+            return;
+        }
         context.SetBusy(true);
         fields.Enabled = false;
         open.Visible = false;
         try {
-            var progress = new Progress<string>(s => status.Text = s) as IProgress<string>;
-            result = await Task.Run(() => FastExport.Export(source, w, rgb, p, first, background, progress.Report));
+            IProgress<string> progress = new Progress<string>(s => status.Text = s);
+            result = await Task.Run(() => FastExport.Export(source, outlined ? w : 0, rgb, p, first, background, progress.Report,
+                fixedSize ? cw : 0, fixedSize ? ch : 0, mode, target.Length == 0 ? null : target));
             open.Text = "打开输出文件夹    " + Path.GetFileName(result);
             open.Visible = true;
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(settings));
-                File.WriteAllLines(settings, new[] { w.ToString(), rgb, p.ToString(), background ? "1" : "0" });
+                File.WriteAllLines(settings, new[] { w.ToString(), rgb, p.ToString(), background ? "1" : "0",
+                    outlined ? "1" : "0", fixedSize ? "1" : "0", cw.ToString(), ch.ToString(), mode.ToString(), target });
             } catch (IOException) { status.Text += "    未能保存参数。"; }
             catch (UnauthorizedAccessException) { status.Text += "    未能保存参数。"; }
         } catch (Exception ex) {

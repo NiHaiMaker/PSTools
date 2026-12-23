@@ -110,6 +110,57 @@ try {
     Assert-UiResult ($png.Count -eq 1 -and $png[0].Name -eq 'A.png') 'Trial export writes the expected file'
     $saved = [IO.File]::ReadAllLines((Join-Path $fixture 'PsdItemExport/options.txt'))
     Assert-UiResult ([int]$saved[0] -eq $value) 'Export parameters use isolated storage'
+
+    # 原尺寸模式下，1 × 1 的不透明图层应独立占据偶数画布中心的一个像素。
+    $window.Controls.Find('UseCanvas', $true)[0].Checked = $true
+    $window.Controls.Find('UseStroke', $true)[0].Checked = $false
+    $window.Controls.Find('CanvasWidth', $true)[0].Value = 24
+    $window.Controls.Find('CanvasHeight', $true)[0].Value = 18
+    $window.Controls.Find('CanvasFit', $true)[0].SelectedIndex = 2
+    [Windows.Forms.Application]::DoEvents()
+    $trial.PerformClick()
+    $timer.Restart()
+    while ((!$trial.Enabled -or !$choose.Enabled) -and $timer.Elapsed.TotalSeconds -lt 5) {
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 10
+    }
+    Assert-UiResult ($trial.Enabled -and $choose.Enabled) 'Canvas trial completes'
+    $second = @(Get-ChildItem -LiteralPath $fixture -Recurse -Filter '*.png' |
+        Where-Object { $_.FullName -ne $png[0].FullName })
+    Assert-UiResult ($second.Count -eq 1 -and $second[0].Name -eq 'A.png' -and [IO.File]::Exists($png[0].FullName)) 'Canvas trial keeps the previous PNG'
+    $image = [Drawing.Bitmap]::new($second[0].FullName)
+    try {
+        Assert-UiResult ($image.Width -eq 24 -and $image.Height -eq 18) 'Custom canvas is 24 by 18'
+        $visible = 0
+        $centered = $false
+        for ($y = 0; $y -lt $image.Height; $y++) {
+            for ($x = 0; $x -lt $image.Width; $x++) {
+                $pixel = $image.GetPixel($x, $y)
+                if (!$pixel.A) { continue }
+                $visible++
+                $centered = ($x -in 11,12) -and ($y -in 8,9) -and ($pixel.A -eq 255)
+            }
+        }
+        Assert-UiResult ($visible -eq 1 -and $centered) 'Original-size layer stays centered with transparent margins and no stroke'
+    } finally { $image.Dispose() }
+
+    $updated = [IO.File]::ReadAllLines((Join-Path $fixture 'PsdItemExport/options.txt'))
+    Assert-UiResult (($updated[0..3] -join '|') -ceq ($saved[0..3] -join '|')) 'Original four settings remain intact'
+    $window.Dispose()
+    $window = $ctor.Invoke([object[]]@($null, $fixture.ToString()))
+    $window.StartPosition = 'Manual'
+    $window.Location = [Drawing.Point]::new(-30000, -30000)
+    $window.ShowInTaskbar = $false
+    $window.Opacity = 0
+    $window.Show()
+    [Windows.Forms.Application]::DoEvents()
+    Select-UiTool $window 'PsdItemExport'
+    Assert-UiResult ($window.Controls.Find('UseCanvas', $true)[0].Checked -and
+        !$window.Controls.Find('UseStroke', $true)[0].Checked) 'Canvas and stroke switches survive reopening'
+    Assert-UiResult ($window.Controls.Find('CanvasWidth', $true)[0].Value -eq 24 -and
+        $window.Controls.Find('CanvasHeight', $true)[0].Value -eq 18 -and
+        $window.Controls.Find('CanvasFit', $true)[0].SelectedIndex -eq 2) 'Canvas dimensions and original-size mode survive reopening'
+
 } finally {
     if ($null -ne $window) { $window.Dispose() }
     [Threading.SynchronizationContext]::SetSynchronizationContext($originalContext)

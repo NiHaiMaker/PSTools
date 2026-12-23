@@ -99,12 +99,15 @@ internal static class FastExport
         return (byte)Math.Round(255*(c <= 0.0031308 ? 12.92*c : 1.055*Math.Pow(c, 1.0/2.4)-0.055));
     }
 
-    internal static Bitmap Render(Item item, int radius, Color color, int pad)
+    internal static Bitmap Render(Item item, int radius, Color color, int pad,
+        int canvasWidth=0, int canvasHeight=0, int fit=0)
     {
-        return Render(item, radius, color, pad, EdgeSamples(radius));
+        Validate(radius,pad,canvasWidth,canvasHeight,fit);
+        return Render(item, radius, color, pad, EdgeSamples(radius),canvasWidth,canvasHeight,fit);
     }
 
-    static Bitmap Render(Item item, int radius, Color color, int pad, Sample[] samples)
+    static Bitmap Render(Item item, int radius, Color color, int pad, Sample[] samples,
+        int canvasWidth, int canvasHeight, int fit)
     {
         int l=item.W, r=-1, t=item.H, b=-1;
         for (int y=0; y<item.H; y++)
@@ -122,6 +125,12 @@ internal static class FastExport
         for (int y=t; y<=b; y++)
             Buffer.BlockCopy(item.Bgra, 4*(y*item.W+l), dst, 4*((y-t+radius)*w+radius), 4*(r-l+1));
 
+        if (radius!=0) Stroke(item,radius,color,samples,dst,w,h,l,t);
+        return Place(dst,w,h,pad,canvasWidth,canvasHeight,fit);
+    }
+
+    static void Stroke(Item item, int radius, Color color, Sample[] samples, byte[] dst, int w, int h, int l, int t)
+    {
         int[] distance = DistanceField(dst,w,h,radius);
         int core = (radius-1)*(radius-1), outside = (radius+1)*(radius+1);
         double blue = Linear(color.B), green = Linear(color.G), red = Linear(color.R);
@@ -157,15 +166,99 @@ internal static class FastExport
             dst[p+2]=color.R;
             dst[p+3]=(byte)Math.Min(coverage,255);
         }
+    }
 
-        Bitmap image = new Bitmap(w+pad*2,h+pad*2,PixelFormat.Format32bppArgb);
+    static void Validate(int radius, int pad, int canvasWidth, int canvasHeight, int fit)
+    {
+        if (radius<0 || radius>64 || pad<0 || pad>128)
+            throw new ArgumentException("请检查描边和留白参数。");
+        if (canvasWidth==0 && canvasHeight==0) return;
+        if (canvasWidth<1 || canvasWidth>8192 || canvasHeight<1 || canvasHeight>8192)
+            throw new ArgumentException("固定画布的宽、高须在 1 到 8192 像素之间。");
+        if (2*pad>=canvasWidth || 2*pad>=canvasHeight)
+            throw new ArgumentException("两侧留白之和必须小于画布宽度和高度。");
+        if (fit<0 || fit>2) throw new ArgumentException("请选择有效的画布适配方式。");
+    }
+
+    // 缩小时按像素的覆盖面积取样，放大时使用双线性插值。边界向内钳制。
+    struct Span
+    {
+        public int First, Last;
+        public double Left, Right;
+        public double Weight(int i) { return Math.Min(Right,i+1)-Math.Max(Left,i); }
+    }
+
+    static Span[] Filters(int src, int dst)
+    {
+        var result = new Span[dst];
+        double step = (double)src/dst, window = Math.Max(1,step);
+        for (int j=0; j<dst; j++)
+        {
+            double left=Math.Max(0, Math.Min(src-window, (j+0.5)*step-window/2));
+            double right=Math.Min(src,left+window);
+            result[j]=new Span { First=(int)left, Last=(int)Math.Ceiling(right)-1, Left=left, Right=right };
+        }
+        return result;
+    }
+
+    static void Resize(byte[] src, int w, int h, BitmapData target)
+    {
+        Span[] xs=Filters(w,target.Width), ys=Filters(h,target.Height);
+        var row=new byte[target.Width*4];
+        for (int y=0; y<target.Height; y++)
+        {
+            var fy=ys[y];
+            for (int x=0; x<target.Width; x++)
+            {
+                var fx=xs[x];
+                double a=0, b=0, g=0, r=0;
+                // 先用透明度加权颜色，最后还原为直通 Alpha，透明像素的底色不会污染轮廓。
+                for (int j=fy.First; j<=fy.Last; j++)
+                {
+                    double weight=fy.Weight(j);
+                    for (int i=fx.First; i<=fx.Last; i++)
+                    {
+                        int p=(j*w+i)*4;
+                        double alpha=weight*fx.Weight(i)*src[p+3];
+                        a+=alpha;
+                        b+=alpha*src[p];
+                        g+=alpha*src[p+1];
+                        r+=alpha*src[p+2];
+                    }
+                }
+                int pos=4*x;
+                row[pos+3]=(byte)Math.Round(a/((fy.Right-fy.Left)*(fx.Right-fx.Left)));
+                row[pos]=a>0 ? (byte)Math.Round(b/a) : (byte)0;
+                row[pos+1]=a>0 ? (byte)Math.Round(g/a) : (byte)0;
+                row[pos+2]=a>0 ? (byte)Math.Round(r/a) : (byte)0;
+            }
+            Marshal.Copy(row,0,IntPtr.Add(target.Scan0,y*target.Stride),row.Length);
+        }
+    }
+
+    static Bitmap Place(byte[] pixels, int w, int h, int pad, int canvasWidth, int canvasHeight, int fit)
+    {
+        int width=canvasWidth==0 ? w+2*pad : canvasWidth;
+        int height=canvasHeight==0 ? h+2*pad : canvasHeight;
+        int availableW=width-2*pad, availableH=height-2*pad;
+        double scale=Math.Min((double)availableW/w,(double)availableH/h);
+        if (fit==0) scale=Math.Min(1,scale);
+        int dw=fit==2 ? Math.Min(w,availableW) : Math.Max(1,(int)Math.Round(w*scale));
+        int dh=fit==2 ? Math.Min(h,availableH) : Math.Max(1,(int)Math.Round(h*scale));
+        var rect=new Rectangle((width-dw)/2,(height-dh)/2,dw,dh);
+        Bitmap image = new Bitmap(width,height,PixelFormat.Format32bppArgb);
         try
         {
-            var data = image.LockBits(new Rectangle(pad,pad,w,h),ImageLockMode.WriteOnly,PixelFormat.Format32bppArgb);
+            var data = image.LockBits(rect,ImageLockMode.WriteOnly,PixelFormat.Format32bppArgb);
             try
             {
-                for (int y=0; y<h; y++)
-                    Marshal.Copy(dst,4*y*w,IntPtr.Add(data.Scan0,y*data.Stride),4*w);
+                if (fit==2 || (dw==w && dh==h))
+                {
+                    int start=((h-dh)/2)*w+(w-dw)/2;
+                    for (int y=0; y<dh; y++)
+                        Marshal.Copy(pixels,4*(start+y*w),IntPtr.Add(data.Scan0,y*data.Stride),4*dw);
+                }
+                else Resize(pixels,w,h,data);
             }
             finally { image.UnlockBits(data); }
             return image;
@@ -184,11 +277,13 @@ internal static class FastExport
         return result+".png";
     }
 
-    public static string Export(string source,int size,string rgb,int pad,bool first,bool skip,Action<string> report)
+    public static string Export(string source,int size,string rgb,int pad,bool first,bool skip,Action<string> report,
+        int canvasWidth=0, int canvasHeight=0, int fit=0, string outputRoot=null)
     {
-        if (size<1 || size>64 || pad<0 || pad>128 || !Regex.IsMatch(rgb,@"\A[0-9a-fA-F]{6}\z"))
-            throw new ArgumentException("请检查描边和留白参数。");
-        var color=ColorTranslator.FromHtml("#"+rgb);
+        Validate(size,pad,canvasWidth,canvasHeight,fit);
+        if (size>0 && !Regex.IsMatch(rgb ?? "",@"\A[0-9a-fA-F]{6}\z"))
+            throw new ArgumentException("请输入六位十六进制描边颜色。");
+        var color=size==0 ? Color.Empty : ColorTranslator.FromHtml("#"+rgb);
         var samples=EdgeSamples(size);
         Stopwatch sw=Stopwatch.StartNew();
         Action<string> status = msg => report(sw.Elapsed.TotalSeconds.ToString("0.0")+" 秒    "+msg);
@@ -197,17 +292,25 @@ internal static class FastExport
         if (items.Count==0) throw new InvalidDataException("没有可见物品。");
         if (first) items=items.Take(1).ToList();
 
-        string stem=Path.Combine(Path.GetDirectoryName(source),Path.GetFileNameWithoutExtension(source)+
-            "_"+(first?"试导出_":"快速PNG_")+size+"px_"+rgb+"_留白"+pad);
+        string parent=string.IsNullOrWhiteSpace(outputRoot) ? Path.GetDirectoryName(source) : outputRoot;
+        string style=size==0 ? "无描边" : size+"px_"+rgb;
+        string canvas=canvasWidth==0 ? "" : "_"+canvasWidth+"x"+canvasHeight;
+        string stem=Path.Combine(parent,Path.GetFileNameWithoutExtension(source)+
+            "_"+(first?"试导出_":"快速PNG_")+style+"_留白"+pad+canvas);
         string dest=stem;
         for (int j=2; Directory.Exists(dest)||File.Exists(dest); j++) dest=stem+"_"+j;
         Directory.CreateDirectory(dest);
         var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string[] files=items.Select(item => Path.Combine(dest,UniqueName(item.Name,used))).ToArray();
-        status("正在描边并导出 "+items.Count+" 张 PNG…");
-        Parallel.For(0,items.Count,new ParallelOptions { MaxDegreeOfParallelism=6 },i =>
+        status("正在导出 "+items.Count+" 张 PNG…");
+        // 按最大图层和目标画布估算工作内存，避免 8K 画布同时分配多张大图。
+        long maxPixels=items.Max(it => (long)(it.W+2*size)*(it.H+2*size));
+        long target=canvasWidth==0 ? maxPixels : (long)canvasWidth*canvasHeight;
+        long peak=maxPixels*8 + target*8;
+        int workers=(int)Math.Max(1,Math.Min(6,(512L*1024*1024)/peak));
+        Parallel.For(0,items.Count,new ParallelOptions { MaxDegreeOfParallelism=workers },i =>
         {
-            using (Bitmap image=Render(items[i],size,color,pad,samples))
+            using (Bitmap image=Render(items[i],size,color,pad,samples,canvasWidth,canvasHeight,fit))
             using (var stream=new FileStream(files[i],FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 image.Save(stream,ImageFormat.Png);
         });
