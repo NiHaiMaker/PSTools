@@ -78,7 +78,7 @@ if ($LASTEXITCODE) { throw 'PSD reader tests failed.' }
 
 
 $resources = @()
-$sources = @($reader, (Join-Path $PSScriptRoot 'Shared\Shell.cs'))
+$sources = @($reader, (Join-Path $PSScriptRoot 'Shared\Shell.cs'), (Join-Path $PSScriptRoot 'Shared\Ui.cs'))
 $lines = @('internal static class Catalog { internal static readonly ToolSpec[] All = new ToolSpec[] {')
 $panels = @{}
 foreach ($module in $catalog) {
@@ -118,7 +118,7 @@ $lines | Set-Content -LiteralPath $registry -Encoding UTF8
 $name = if ($Tool) { $catalog[0].Entry } else { 'PSTools.exe' }
 # 测试程序、生成的注册表和编译中的程序只在 obj 中，发布目录只接收完整 EXE。
 $compiled = Join-Path $work $name
-& $csc /nologo /optimize+ /platform:x64 /target:winexe /codepage:65001 "/out:$compiled" $registry @sources @resources
+& $csc /nologo /optimize+ /platform:x64 /target:winexe /codepage:65001 "/win32icon:$PSScriptRoot\Shared\PSTools.ico" "/out:$compiled" $registry @sources @resources
 if ($LASTEXITCODE) { throw "Could not compile $name" }
 
 [IO.Directory]::CreateDirectory($dist) | Out-Null

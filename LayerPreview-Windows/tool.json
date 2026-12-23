@@ -1,6 +1,6 @@
 {
   "name": "图层预览",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "order": 20,
   "description": "按名称筛选图层，查看原始尺寸和透明区域。",
   "panel": "PreviewPanel",

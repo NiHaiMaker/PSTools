@@ -157,6 +157,18 @@ try {
         $help.AccessibleName -eq '物品快速导出使用说明') 'Export help is available at minimum size'
     Assert-UiResult ($choose.Visible -and $choose.Parent.ClientRectangle.Contains($choose.Bounds)) 'File button is in view at minimum width'
     Assert-UiResult ($choose.Left -gt $source.Parent.Right) 'File path does not cover the button'
+    $inc = $window.Controls.Find('StrokeWidthIncrease', $true)[0]
+    $dec = $window.Controls.Find('StrokeWidthDecrease', $true)[0]
+    $inc.PerformClick()
+    Assert-UiResult ($number.Value -eq $value + 1) 'Stroke increase button'
+    $dec.PerformClick()
+    Assert-UiResult ($number.Value -eq $value) 'Stroke decrease button'
+    $window.Size = [Drawing.Size]::new(1460, 800)
+    $window.Size = $window.MinimumSize
+    [Windows.Forms.Application]::DoEvents()
+    $all = $window.Controls.Find('ExportAll', $true)[0]
+    $directory = $window.Controls.Find('OutputRoot', $true)[0].Parent.Parent
+    Assert-UiResult ($all.Parent.ClientRectangle.Contains($all.Bounds) -and $all.Top -gt $directory.Bottom) 'Output and export actions fit after resizing'
     $data = [Windows.Forms.DataObject]::new()
     $data.SetData([Windows.Forms.DataFormats]::FileDrop, [string[]]@($sample))
     $drop = [Windows.Forms.DragEventArgs]::new($data, 0, 0, 0, 'Copy', 'Copy')
@@ -179,8 +191,8 @@ try {
     $restored = Get-VisibleChild $window ([Windows.Forms.NumericUpDown])
     Assert-UiResult ($restored.Value -eq $value -and !$list.Visible) 'Export parameter survives switching'
     Assert-UiResult ($source.Visible -and $source.Text -eq $sample) 'Shared source remains visible'
-    $controls = $restored.Parent.Controls
-    $trial = $controls | Where-Object Text -eq '试导出第一张'
+    $trial = $window.Controls.Find('TrialExport', $true)[0]
+    Assert-UiResult ($trial.CanSelect -and $trial.Parent.ClientRectangle.Contains($trial.Bounds)) 'Trial action is accessible at minimum size'
     $outputMode = $window.Controls.Find('OutputMode', $true)[0]
     Assert-UiResult ($outputMode.SelectedIndex -eq 0) 'Default mode writes directly to the selected directory'
     $original = Join-Path $fixture 'A.png'

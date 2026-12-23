@@ -13,13 +13,13 @@ public sealed class ExportPanel : UserControl
     readonly NumericUpDown width = new NumericUpDown { Minimum = 1, Maximum = 64, Value = 2, Name = "StrokeWidth" };
     readonly NumericUpDown pad = new NumericUpDown { Minimum = 0, Maximum = 128, Value = 2, Name = "PaddingWidth" };
     readonly TextBox hex = new TextBox { Text = "#000000", MaxLength = 7, Name = "StrokeColor" };
-    readonly CheckBox skip = new CheckBox { Text = "跳过铺满画布的完全不透明底层", Checked = true, AutoSize = true };
-    readonly CheckBox stroke = new CheckBox { Name = "UseStroke", Text = "外描边（px）", Checked = true, AutoSize = true };
-    readonly CheckBox fixedCanvas = new CheckBox { Name = "UseCanvas", Text = "固定画布", AutoSize = true };
+    readonly CheckBox skip = new Ui.Check { Text = "跳过铺满画布的完全不透明底层", Checked = true };
+    readonly CheckBox stroke = new Ui.Check { Name = "UseStroke", Text = "外描边", Checked = true };
+    readonly CheckBox fixedCanvas = new Ui.Check { Name = "UseCanvas", Text = "固定画布" };
     readonly NumericUpDown canvasWidth = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 512, Name = "CanvasWidth" };
     readonly NumericUpDown canvasHeight = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 512, Name = "CanvasHeight" };
-    readonly ComboBox fit = new ComboBox { Name = "CanvasFit", DropDownStyle = ComboBoxStyle.DropDownList };
-    readonly ComboBox outputMode = new ComboBox { Name = "OutputMode", DropDownStyle = ComboBoxStyle.DropDownList };
+    readonly ComboBox fit = new Ui.Choice { Name = "CanvasFit", DropDownStyle = ComboBoxStyle.DropDownList };
+    readonly ComboBox outputMode = new Ui.Choice { Name = "OutputMode", DropDownStyle = ComboBoxStyle.DropDownList };
     readonly TextBox output = new TextBox { Name = "OutputRoot", ReadOnly = true };
     readonly Label hint;
     readonly Label status;
@@ -28,31 +28,30 @@ public sealed class ExportPanel : UserControl
     readonly Panel fields;
     string result;
     string lastDirectory = "";
-    static readonly Color Blue = Color.FromArgb(37, 99, 235);
-    static readonly Color Muted = Color.FromArgb(88, 104, 126);
 
     public ExportPanel(ToolContext context)
     {
         this.context = context;
         settings = Path.Combine(context.DataRoot, "PsdItemExport", "options.txt");
-        BackColor = Color.White;
-        Size = new Size(698, 405);
+        BackColor = Ui.Bg;
+        ForeColor = Ui.Ink;
+        Size = new Size(764, 449);
         Font = new Font("Microsoft YaHei UI", 9.5f);
-        fields = new Panel { Dock = DockStyle.Top, Height = 324 };
+        fields = new Panel { Dock = DockStyle.Fill, Size = Size };
         Controls.Add(fields);
-        fields.Controls.Add(new Label { Left = 2, Top = 0, Height = 1, Width = 693,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, BackColor = Color.FromArgb(227,232,240) });
-        stroke.Location = new Point(3, 12);
-        fields.Controls.Add(stroke);
-        LabelAt("描边颜色", 203, 12);
-        LabelAt("透明留白（px）", 431, 12);
-        width.SetBounds(3, 41, 172, 30);
-        hex.SetBounds(250, 41, 153, 30);
-        pad.SetBounds(434, 41, 212, 30);
-        fields.Controls.AddRange(new Control[] { width, hex, pad });
-        swatch = new Button { Left = 206, Top = 41, Width = 36, Height = hex.Height, FlatStyle = FlatStyle.Flat,
+        var style = Group("描边与留白", "stroke");
+        var canvas = Group("画布设置", "canvas");
+        var directory = Group("输出目录", "folder");
+        fields.Controls.AddRange(new Control[] { style, canvas, directory });
+
+        stroke.SetBounds(19, 61, 88, 36);
+        style.Controls.Add(stroke);
+        var widthBox = Number(style, width, "描边宽度");
+        var padBox = Number(style, pad, "透明留白");
+        var colorBox = Ui.Field();
+        swatch = new Button { Left = 9, Top = 8, Width = 20, Height = 20, FlatStyle = FlatStyle.Flat,
             BackColor = Color.Black, Cursor = Cursors.Hand, AccessibleName = "选择描边颜色" };
-        swatch.FlatAppearance.BorderColor = Color.Silver;
+        swatch.FlatAppearance.BorderColor = Ui.Edge;
         swatch.Click += delegate {
             using (var dialog = new ColorDialog { FullOpen = true, Color = swatch.BackColor }) {
                 if (dialog.ShowDialog(this) == DialogResult.OK)
@@ -60,37 +59,54 @@ public sealed class ExportPanel : UserControl
             }
         };
         hex.TextChanged += delegate { if (ValidColor()) swatch.BackColor = ColorTranslator.FromHtml("#" + ColorCode()); };
-        fields.Controls.Add(swatch);
-        fixedCanvas.Location = new Point(3, 83);
-        LabelAt("宽 × 高（px）", 130, 83).ForeColor = Muted;
-        LabelAt("内容适配", 347, 83);
-        canvasWidth.SetBounds(3, 112, 145, 26);
-        LabelAt("×", 158, 113).Width = 24;
-        canvasHeight.SetBounds(182, 112, 145, 26);
+        hex.BorderStyle = BorderStyle.None;
+        hex.AccessibleName = "描边颜色";
+        hex.SetBounds(37, 9, 75, 20);
+        hex.EnabledChanged += delegate { colorBox.BackColor = hex.BackColor = hex.Enabled ? Color.White : Ui.Bg; };
+        colorBox.Controls.AddRange(new Control[] { swatch, hex });
+        style.Controls.Add(colorBox);
+        var padLabel = Caption(style, "透明留白", 18, 111, 87, 36);
+        skip.SetBounds(19, 162, 295, 34);
+        skip.ForeColor = Ui.Muted;
+        style.Controls.Add(skip);
+
+        fixedCanvas.SetBounds(19, 61, 92, 36);
+        canvas.Controls.Add(fixedCanvas);
+        var wBox = Number(canvas, canvasWidth, "画布宽度");
+        var hBox = Number(canvas, canvasHeight, "画布高度");
+        var times = Caption(canvas, "×", 0, 61, 24, 36);
+        times.TextAlign = ContentAlignment.MiddleCenter;
+        times.ForeColor = Ui.Muted;
+        var fitLabel = Caption(canvas, "内容适配", 18, 111, 86, 36);
         fit.Items.AddRange(new string[] { "只缩小，不放大", "等比缩放，可放大", "原尺寸居中，超出裁剪" });
         fit.SelectedIndex = 0;
-        fit.SetBounds(350, 111, 296, 26);
-        skip.Location = new Point(3, 155);
-        hint = LabelAt("", 270, 156);
-        hint.Width = 378;
-        hint.ForeColor = Muted;
-        fields.Controls.AddRange(new Control[] { fixedCanvas, canvasWidth, canvasHeight, fit, skip });
+        fit.AccessibleName = "内容适配";
+        canvas.Controls.Add(fit);
+        hint = Caption(canvas, "", 39, 162, 272, 34);
+        hint.ForeColor = Ui.Muted;
+        hint.Font = new Font(Font.FontFamily, 9f);
+        canvas.Paint += delegate(object s, PaintEventArgs e) {
+            Ui.DrawIcon(e.Graphics, "info", Ui.Muted, new Rectangle(20,canvas.Height-39,16,16));
+        };
         stroke.CheckedChanged += UpdateMode;
         fixedCanvas.CheckedChanged += UpdateMode;
         fit.SelectedIndexChanged += UpdateMode;
-        LabelAt("输出目录", 0, 195);
         outputMode.Items.AddRange(new string[] { "直接导出，重名时询问", "总是新建文件夹" });
         outputMode.SelectedIndex = 0;
-        outputMode.SetBounds(95, 190, 234, 26);
-        fields.Controls.Add(outputMode);
-        output.SetBounds(3, 224, 428, 28);
-        output.BackColor = Color.FromArgb(243,246,250);
-        output.ForeColor = Muted;
-        fields.Controls.Add(output);
-        var browse = ActionButton("选择目录…", 444, false);
-        browse.SetBounds(444, 221, 100, 31);
-        var reset = ActionButton("跟随 PSD", 552, false);
-        reset.SetBounds(552, 221, 94, 31);
+        outputMode.AccessibleName = "输出方式";
+        directory.Controls.Add(outputMode);
+        var outputBox = Ui.Field();
+        outputBox.Padding = new Padding(11, 9, 10, 5);
+        output.BorderStyle = BorderStyle.None;
+        output.Dock = DockStyle.Fill;
+        output.AccessibleName = "输出目录";
+        output.BackColor = Color.White;
+        output.ForeColor = Ui.Muted;
+        outputBox.Controls.Add(output);
+        directory.Controls.Add(outputBox);
+        var browse = new Ui.Action { Text = "选择目录" };
+        var reset = new Ui.Action { Text = "跟随 PSD", ForeColor = Ui.Purple, Quiet = true };
+        directory.Controls.AddRange(new Control[] { browse, reset });
         browse.Click += delegate {
             using (var picker = new FolderBrowserDialog { Description = "选择 PNG 输出目录" }) {
                 picker.SelectedPath = GetPickerPath();
@@ -99,20 +115,111 @@ public sealed class ExportPanel : UserControl
         };
         reset.Click += delegate { ChooseOutput(""); };
         SetOutput("");
-        var trial = ActionButton("试导出第一张", 3, false);
-        var all = ActionButton("导出全部", 187, true);
+        var trial = new Ui.Action { Name = "TrialExport", Text = "试导出第一张" };
+        var all = new Ui.Action { Name = "ExportAll", Text = "导出全部", Icon = "download", Primary = true,
+            Font = new Font(Font, FontStyle.Bold) };
         trial.Click += delegate { Run(true); };
         all.Click += delegate { Run(false); };
-        status = new Label { Bounds = new Rectangle(2, 329, 672, 28), ForeColor = Muted, AutoEllipsis = true,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false };
-        open = new LinkLabel { Bounds = new Rectangle(2, 360, 660, 32), AutoEllipsis = true, LinkColor = Blue,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, UseMnemonic = false };
+        status = Caption(fields, "", 1, 0, 365, 24);
+        status.ForeColor = Ui.Muted;
+        open = new LinkLabel { AutoEllipsis = true, LinkColor = Ui.Purple, UseMnemonic = false,
+            LinkBehavior = LinkBehavior.HoverUnderline, TextAlign = ContentAlignment.MiddleLeft };
         open.LinkClicked += delegate { if (Directory.Exists(result)) Process.Start("explorer.exe", "\"" + result + "\""); };
-        Controls.AddRange(new Control[] { status, open });
+        fields.Controls.AddRange(new Control[] { open, trial, all });
+        EventHandler layout = delegate {
+            int total = fields.Width, half = (total-14)/2;
+            if (total < 660) return;
+            int space = Math.Max(0, Math.Min(22, (fields.Height-405)/2));
+            int room = half-128;
+            style.SetBounds(0,0,half,210+space);
+            canvas.SetBounds(half+14,0,total-half-14,210+space);
+            widthBox.SetBounds(108,61+space/3,room-124,36);
+            colorBox.SetBounds(half-134,61+space/3,114,36);
+            padBox.SetBounds(108,111+space*2/3,room,36);
+            wBox.SetBounds(108,61+space/3,(room-24)/2,36);
+            times.Left = wBox.Right;
+            hBox.SetBounds(times.Right,61+space/3,half-times.Right-20,36);
+            fit.SetBounds(108,111+space*2/3,room,36);
+            stroke.Top = fixedCanvas.Top = times.Top = widthBox.Top;
+            padLabel.Top = fitLabel.Top = padBox.Top;
+            skip.Top = hint.Top = 162+space;
+            hint.Width = half-50;
+            directory.SetBounds(0, style.Bottom+14, total, 114+space/2);
+            outputMode.SetBounds(total-227,14,207,36);
+            outputBox.SetBounds(20,61+space/3,total-229,36);
+            browse.SetBounds(total-199,outputBox.Top,96,36);
+            reset.SetBounds(total-98,outputBox.Top,87,36);
+            int y = Math.Min(fields.Height-46, directory.Bottom+32);
+            trial.SetBounds(total-286,y,132,44);
+            all.SetBounds(total-142,y,142,44);
+            status.SetBounds(1,y+(open.Visible ? -2 : 10),total-304,24);
+            open.SetBounds(1,y+21,total-304,25);
+        };
+        fields.Resize += layout;
+        open.VisibleChanged += layout;
+        layout(null, EventArgs.Empty);
         context.FileChanged += ResetOutput;
         ResetOutput(null, EventArgs.Empty);
         ReadOptions();
         UpdateMode(null, EventArgs.Empty);
+    }
+
+    static Label Caption(Control parent, string text, int x, int y, int w, int h)
+    {
+        var label = new Label { Text = text, Bounds = new Rectangle(x,y,w,h), TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true, UseMnemonic = false };
+        parent.Controls.Add(label);
+        return label;
+    }
+
+    Panel Group(string text, string icon)
+    {
+        var card = Ui.Card();
+        card.Paint += delegate(object s, PaintEventArgs e) {
+            Ui.DrawIcon(e.Graphics, icon, Ui.Purple, new Rectangle(20,21,20,20));
+        };
+        var label = Caption(card, text, 46, 12, 128, 38);
+        label.Font = new Font(Font.FontFamily, 11f, FontStyle.Bold);
+        if (icon != "folder") {
+            label.Width = TextRenderer.MeasureText(text, label.Font).Width;
+            var unit = Caption(card, "px", label.Right+3, 14, 32, 36);
+            unit.ForeColor = Ui.Muted;
+            unit.Font = new Font("Segoe UI", 9f);
+        }
+        return card;
+    }
+
+    static Panel Number(Control parent, NumericUpDown input, string name)
+    {
+        var box = Ui.Field();
+        input.AccessibleName = name + "（像素）";
+        input.BorderStyle = BorderStyle.None;
+
+        // Clip the native spinner. The numeric editor still handles validation, typing and arrow keys.
+        var editor = new Panel();
+        input.TextAlign = HorizontalAlignment.Center;
+        input.Font = new Font("Segoe UI", 10f);
+        editor.Controls.Add(input);
+        var less = new Ui.Action { Name = input.Name + "Decrease", Text = "−", AccessibleName = "减少" + name, Quiet = true, ForeColor = Ui.Muted,
+            Font = input.Font, TabStop = false };
+        var more = new Ui.Action { Name = input.Name + "Increase", Text = "+", AccessibleName = "增加" + name, Quiet = true, ForeColor = Ui.Muted,
+            Font = input.Font, TabStop = false };
+        less.Click += delegate { input.DownButton(); };
+        more.Click += delegate { input.UpButton(); };
+        box.Controls.AddRange(new Control[] { editor, less, more });
+        parent.Controls.Add(box);
+        box.Resize += delegate {
+            int step = Math.Min(32, (box.Width-40)/2);
+            less.SetBounds(3,3,step-3,box.Height-6);
+            more.SetBounds(box.Width-step,3,step-3,box.Height-6);
+            editor.SetBounds(step,8,box.Width-2*step,21);
+            input.Width = editor.Width + SystemInformation.VerticalScrollBarWidth;
+        };
+        input.EnabledChanged += delegate {
+            less.Enabled = more.Enabled = input.Enabled;
+            box.BackColor = input.BackColor = input.Enabled ? Color.White : Ui.Bg;
+        };
+        return box;
     }
 
     // 跟随 PSD 时，实际输出位置和下次手动选目录的起点可以不同。
@@ -145,24 +252,7 @@ public sealed class ExportPanel : UserControl
         width.Enabled = hex.Enabled = swatch.Enabled = stroke.Checked;
         canvasWidth.Enabled = canvasHeight.Enabled = fit.Enabled = fixedCanvas.Checked;
         hint.Text = !fixedCanvas.Checked ? "自动裁边，按内容大小加留白" :
-            fit.SelectedIndex == 2 ? "原尺寸居中，超出留白内框的部分会被裁掉" : "含描边等比适配，居中并保留四周留白";
-    }
-
-    Label LabelAt(string text, int x, int y)
-    {
-        var label = new Label { Text = text, Bounds = new Rectangle(x, y, 185, 27) };
-        fields.Controls.Add(label);
-        return label;
-    }
-
-    Button ActionButton(string text, int x, bool primary)
-    {
-        var button = new Button { Text = text, Left = x, Top = 269, Width = 170, Height = 43,
-            FlatStyle = FlatStyle.Flat, BackColor = primary ? Blue : Color.White,
-            ForeColor = primary ? Color.White : Blue, Cursor = Cursors.Hand };
-        button.FlatAppearance.BorderColor = primary ? Blue : Color.FromArgb(187,204,228);
-        fields.Controls.Add(button);
-        return button;
+            fit.SelectedIndex == 2 ? "原尺寸居中，超出留白范围的部分会裁掉" : "等比缩放，居中并保留四周留白";
     }
 
     void ResetOutput(object sender, EventArgs args)
@@ -237,20 +327,20 @@ public sealed class ExportPanel : UserControl
             ShowInTaskbar = false, BackColor = Color.White, ForeColor = ForeColor,
             AutoScaleMode = AutoScaleMode.Dpi
         }) {
-            var prompt = new Label { Bounds = new Rectangle(18, 15, 492, 28),
+            var prompt = new Label { Bounds = new Rectangle(18, 15, 492, 28), Font = new Font(Font, FontStyle.Bold),
                 Text = "输出目录中已有 " + names.Length + " 张同名图片，请选择本次导出方式。" };
             var path = new TextBox { Bounds = new Rectangle(20, 48, 488, 25), ReadOnly = true,
-                Text = directory, TabStop = false };
+                Text = directory, BackColor = Ui.Bg, ForeColor = Ui.Muted, BorderStyle = BorderStyle.None, TabStop = false };
             var conflicts = new ListBox { Name = "Conflicts", Bounds = new Rectangle(20, 85, 488, 146),
-                HorizontalScrollbar = true, IntegralHeight = false, TabStop = false };
+                HorizontalScrollbar = true, IntegralHeight = false, TabStop = false, BorderStyle = BorderStyle.FixedSingle };
             conflicts.Items.AddRange(names);
             var note = new Label { Bounds = new Rectangle(18, 241, 492, 44),
-                Text = "覆盖仅替换上列图片。新建文件夹会保留原文件，取消则不写入。" };
-            var overwrite = new Button { Name = "Overwrite", Text = "覆盖同名文件", Bounds = new Rectangle(20,292,152,36),
+                ForeColor = Ui.Muted, Text = "覆盖仅替换上列图片。新建文件夹会保留原文件，取消则不写入。" };
+            var overwrite = new Ui.Action { Name = "Overwrite", Text = "覆盖同名文件", Bounds = new Rectangle(20,292,152,36),
                 DialogResult = DialogResult.Yes, ForeColor = Color.Firebrick, TabIndex = 2 };
-            var folder = new Button { Name = "NewFolder", Text = "新建文件夹", Bounds = new Rectangle(188,292,152,36),
+            var folder = new Ui.Action { Name = "NewFolder", Text = "新建文件夹", Bounds = new Rectangle(188,292,152,36),
                 DialogResult = DialogResult.No, TabIndex = 1 };
-            var cancel = new Button { Name = "CancelExport", Text = "取消", Bounds = new Rectangle(356,292,152,36),
+            var cancel = new Ui.Action { Name = "CancelExport", Text = "取消", Bounds = new Rectangle(356,292,152,36),
                 DialogResult = DialogResult.Cancel, TabIndex = 0 };
             dialog.Controls.AddRange(new Control[] { prompt, path, conflicts, note, overwrite, folder, cancel });
             dialog.AcceptButton = cancel;

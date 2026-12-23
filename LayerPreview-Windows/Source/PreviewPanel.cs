@@ -10,14 +10,17 @@ using System.Windows.Forms;
 public sealed class PreviewPanel : UserControl
 {
     readonly ToolContext context;
-    readonly TextBox search = new TextBox { Dock = DockStyle.Fill, AccessibleName = "搜索图层名称" };
+    readonly TextBox search = new TextBox {
+        Dock = DockStyle.Fill, AccessibleName = "搜索图层名称", BorderStyle = BorderStyle.None, BackColor = Color.White
+    };
     readonly ListBox list = new ListBox {
-        Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.None, FormattingEnabled = true
+        Dock = DockStyle.Fill, IntegralHeight = false, BorderStyle = BorderStyle.None, FormattingEnabled = true,
+        DrawMode = DrawMode.OwnerDrawFixed, AccessibleName = "可见图层"
     };
     readonly Label count = Caption();
     readonly Label title = Caption();
     readonly Label size = Caption();
-    readonly CheckBox skip = new CheckBox { Text = "跳过不透明背景层", Checked = true, Dock = DockStyle.Fill };
+    readonly CheckBox skip = new Ui.Check { Text = "跳过不透明背景层", Checked = true, Dock = DockStyle.Bottom, Height = 48 };
     readonly PreviewCanvas canvas = new PreviewCanvas { Dock = DockStyle.Fill };
     List<Item> layers;
     int revision;
@@ -31,43 +34,91 @@ public sealed class PreviewPanel : UserControl
     public PreviewPanel(ToolContext context)
     {
         this.context = context;
-        BackColor = Color.White;
-        ForeColor = Color.FromArgb(23, 37, 52);
+        BackColor = Ui.Bg;
+        ForeColor = Ui.Ink;
         Font = new Font("Microsoft YaHei UI", 9.5f);
         Dock = DockStyle.Fill;
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4 };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, Font.Height + 16));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, Font.Height + 16));
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, Font.Height + 16));
-        var filter = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-        filter.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Font.Height * 3));
-        filter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        Label label = Caption();
-        label.Text = "搜索";
-        filter.Controls.Add(label, 0, 0);
-        filter.Controls.Add(search, 1, 0);
-        grid.Controls.Add(filter, 0, 0);
-        grid.Controls.Add(count, 0, 1);
-        grid.Controls.Add(list, 0, 2);
-        grid.Controls.Add(skip, 0, 3);
-        grid.Controls.Add(title, 1, 0);
-        grid.Controls.Add(size, 1, 1);
-        grid.Controls.Add(canvas, 1, 2);
+
+        var left = Ui.Card();
+        left.Dock = DockStyle.Fill;
+        left.Margin = new Padding(0, 0, 7, 0);
+        left.Padding = new Padding(16, 1, 16, 2);
+        count.Dock = DockStyle.Top;
+        count.Height = 52;
+        count.Font = new Font(Font, FontStyle.Bold);
+        var filter = Ui.Field();
+        filter.Dock = DockStyle.Top;
+        filter.Height = Font.Height + 16;
+        filter.Padding = new Padding(34, 8, 8, 6);
+        filter.Paint += delegate(object s, PaintEventArgs e) {
+            Ui.DrawIcon(e.Graphics, "search", Ui.Muted, new Rectangle(10, (filter.Height - 16) / 2, 16, 16));
+        };
+        var prompt = Caption();
+        prompt.Text = "搜索图层名称";
+        prompt.Dock = DockStyle.Left;
+        prompt.Width = 100;
+        prompt.ForeColor = Ui.Muted;
+        prompt.Cursor = Cursors.IBeam;
+        prompt.Click += delegate { search.Focus(); };
+        filter.Click += delegate { search.Focus(); };
+        search.GotFocus += delegate { prompt.Visible = false; };
+        search.LostFocus += delegate { prompt.Visible = search.TextLength == 0; };
+        filter.Controls.Add(search);
+        filter.Controls.Add(prompt);
+        var gap = new Panel { Dock = DockStyle.Top, Height = 10 };
+        list.ItemHeight = Font.Height + 18;
+        list.DrawItem += DrawLayer;
+        left.Controls.AddRange(new Control[] { list, skip, gap, filter, count });
+        grid.Controls.Add(left, 0, 0);
+
+        var right = Ui.Card();
+        right.Dock = DockStyle.Fill;
+        right.Margin = new Padding(7, 0, 0, 0);
+        right.Padding = new Padding(16, 1, 16, 2);
+        var header = new Panel { Dock = DockStyle.Top, Height = count.Height };
+        title.Font = count.Font;
+        size.Dock = DockStyle.Right;
+        size.TextAlign = ContentAlignment.MiddleRight;
+        size.Width = 152;
+        size.ForeColor = Ui.Muted;
+        header.Controls.AddRange(new Control[] { title, size });
         Label note = Caption();
+        note.Dock = DockStyle.Bottom;
+        note.Height = skip.Height;
         note.Text = "显示已保存的图层像素，不含图层样式。";
-        grid.Controls.Add(note, 1, 3);
+        note.ForeColor = Ui.Muted;
+        note.Font = new Font(Font.FontFamily, 9f);
+        right.Controls.AddRange(new Control[] { canvas, header, note });
+        grid.Controls.Add(right, 1, 0);
         Controls.Add(grid);
-        count.ForeColor = size.ForeColor = Color.FromArgb(37, 99, 235);
-        note.ForeColor = Color.FromArgb(80, 97, 117);
         list.Format += delegate(object sender, ListControlConvertEventArgs e) { e.Value = ((Item)e.ListItem).Name; };
         list.SelectedIndexChanged += delegate { ShowSelection(); };
-        search.TextChanged += delegate { if (layers != null) Filter(); };
+        search.TextChanged += delegate {
+            prompt.Visible = !search.Focused && search.TextLength == 0;
+            if (layers != null) Filter();
+        };
         skip.CheckedChanged += Reload;
         context.FileChanged += Reload;
         Load += Reload;
+    }
+
+    void DrawLayer(object sender, DrawItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= list.Items.Count) return;
+        bool selected = (e.State & DrawItemState.Selected) != 0;
+        var row = e.Bounds;
+        e.Graphics.FillRectangle(Brushes.White, row);
+        if (selected) Ui.Round(e.Graphics, Rectangle.Inflate(row, 0, -1), 7, Ui.Tint, Color.Transparent);
+        Ui.DrawIcon(e.Graphics, "layers", selected ? Ui.Purple : Ui.Muted,
+            new Rectangle(row.Left + 10, row.Top + (row.Height - 16) / 2, 16, 16));
+        var label = new Rectangle(row.Left + 34, row.Top, row.Width - 42, row.Height);
+        TextRenderer.DrawText(e.Graphics, list.GetItemText(list.Items[e.Index]), list.Font, label,
+            selected ? Ui.Purple : Ui.Ink, TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
     }
 
     protected override void Dispose(bool disposing)
@@ -86,7 +137,9 @@ public sealed class PreviewPanel : UserControl
         int current = ++revision;
         layers = null;
         list.Items.Clear();
-        title.Text = size.Text = count.Text = "";
+        count.Text = "可见图层  0";
+        title.Text = "图层内容";
+        size.Text = "";
         search.Clear();
         search.Enabled = false;
         string path = context.FilePath;
@@ -119,7 +172,8 @@ public sealed class PreviewPanel : UserControl
                 "匹配  " + list.Items.Count + " / " + layers.Count;
             if (list.Items.Count > 0) list.SelectedIndex = 0;
             else {
-                title.Text = size.Text = "";
+                title.Text = "图层内容";
+                size.Text = "";
                 canvas.Set(null, layers.Count == 0 ? "没有可预览的可见图层。" : "没有匹配的图层。");
             }
         } finally { list.EndUpdate(); }
@@ -149,7 +203,8 @@ public sealed class PreviewPanel : UserControl
         {
             DoubleBuffered = true;
             ResizeRedraw = true;
-            BackColor = Color.FromArgb(243, 246, 250);
+            BackColor = Ui.Bg;
+            ForeColor = Ui.Muted;
         }
 
         // 只在复制时固定原始 BGRA 数据，限制大图的预览内存和重绘开销。
@@ -181,9 +236,18 @@ public sealed class PreviewPanel : UserControl
         {
             base.OnPaint(e);
             if (image == null) {
-                TextRenderer.DrawText(e.Graphics, message, Font, Rectangle.Inflate(ClientRectangle, -12, -12),
-                    ForeColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                    TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                const TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak |
+                    TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+                var bounds = Rectangle.Inflate(ClientRectangle, -12, -12);
+                int height = TextRenderer.MeasureText(e.Graphics, message, Font, bounds.Size, flags).Height;
+                if (bounds.Height > height + 80) {
+                    int top = (Height - height - 68) / 2;
+                    Ui.Round(e.Graphics, new Rectangle((Width - 54) / 2, top, 54, 54), 16, Ui.Tint, Color.Transparent);
+                    Ui.DrawIcon(e.Graphics, "layers", Ui.Purple, new Rectangle((Width - 26) / 2, top + 14, 26, 26));
+                    bounds.Y = top + 68;
+                    bounds.Height = height;
+                }
+                TextRenderer.DrawText(e.Graphics, message, Font, bounds, ForeColor, flags | TextFormatFlags.VerticalCenter);
                 return;
             }
             using (var tile = new Bitmap(24, 24)) {
