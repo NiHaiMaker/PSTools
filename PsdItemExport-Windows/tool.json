@@ -1,0 +1,13 @@
+{
+  "name": "物品快速导出",
+  "version": "1.0.0",
+  "files": [
+    "安装到Photoshop.jsx",
+    "使用说明.txt",
+    "Launch.jsx",
+    "ItemExport.exe",
+    "Source/build.cmd",
+    "Source/FastExport.cs",
+    "Source/PsdReader.cs"
+  ]
+}
