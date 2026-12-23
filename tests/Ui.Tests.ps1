@@ -27,6 +27,78 @@ function Select-UiTool($window, [string]$id) {
     [Windows.Forms.Application]::DoEvents()
 }
 
+# 模态窗口有自己的消息循环。在 UI 线程用 C# 定时器处理，避免 PowerShell 回调重入。
+if (!('PSToolsTests.ConflictProbe' -as [type])) {
+    Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'
+using System;
+using System.Windows.Forms;
+namespace PSToolsTests {
+    public sealed class ConflictProbe : IDisposable {
+        readonly Timer timer = new Timer { Interval = 30 };
+        public string Error;
+        public bool Clicked;
+
+        public ConflictProbe(Form owner, string action) {
+            var deadline = DateTime.UtcNow.AddSeconds(40);
+            timer.Tick += delegate {
+                foreach (Form dialog in owner.OwnedForms) {
+                    if (dialog.Name != "ExportConflict" || !dialog.Modal || !dialog.Visible) continue;
+                    try {
+                        if (String.IsNullOrEmpty(action)) throw new Exception("Unexpected conflict prompt");
+                        if (DateTime.UtcNow > deadline) throw new Exception("Conflict dialog did not close");
+                        if (Clicked) return;
+                        var list = (ListBox)dialog.Controls["Conflicts"];
+                        if (list.Items.Count != 1 || list.GetItemText(list.Items[0]) != "A.png")
+                            throw new Exception("Expected only A.png in the conflict list");
+                        var cancel = (Button)dialog.Controls["CancelExport"];
+                        if (cancel == null || dialog.AcceptButton != cancel || dialog.CancelButton != cancel)
+                            throw new Exception("Enter and Escape must cancel by default");
+                        var button = (Button)dialog.Controls[action];
+                        if (!button.CanSelect) throw new Exception("Unavailable action: " + action);
+                        Clicked = true;
+                        button.PerformClick();
+                    } catch (Exception ex) {
+                        Error = ex.Message;
+                        dialog.DialogResult = DialogResult.Cancel;
+                    }
+                    return;
+                }
+            };
+            timer.Start();
+        }
+
+        public void Dispose() { timer.Dispose(); }
+    }
+}
+'@
+}
+
+function Invoke-Trial([string]$action = '') {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $probe = [PSToolsTests.ConflictProbe]::new($window, $action)
+    try {
+        $trial.PerformClick()
+        while ((!$trial.Enabled -or !$choose.Enabled) -and $watch.Elapsed.TotalSeconds -lt 45) {
+            [Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 10
+        }
+    } finally { $probe.Dispose() }
+    if ($probe.Error) { throw $probe.Error }
+    if ($action) { Assert-UiResult $probe.Clicked "Conflict prompt lists only A.png and allows $action" }
+    Assert-UiResult ($trial.Enabled -and $choose.Enabled) 'Export releases the shared file selection'
+}
+
+function Get-FixtureContent([string]$file) {
+    [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+}
+
+function Get-FixtureSnapshot {
+    (Get-ChildItem -LiteralPath $fixture -Recurse -Force | Sort-Object FullName | ForEach-Object {
+        if ($_.PSIsContainer) { $_.FullName }
+        else { $_.FullName + ':' + $_.LastWriteTimeUtc.Ticks + ':' + (Get-FixtureContent $_.FullName) }
+    }) -join '|'
+}
+
 # 单图层 1 × 1 RGB 8 位 PSD，图层名 A。无需用户文件。
 function New-SamplePsd([string]$file) {
     [byte[]]$data = @(
@@ -99,15 +171,15 @@ try {
     Assert-UiResult ($source.Visible -and $source.Text -eq $sample) 'Shared source remains visible'
     $controls = $restored.Parent.Controls
     $trial = $controls | Where-Object Text -eq '试导出第一张'
-    $trial.PerformClick()
-    $timer.Restart()
-    while ((!$trial.Enabled -or !$choose.Enabled) -and $timer.Elapsed.TotalSeconds -lt 5) {
-        [Windows.Forms.Application]::DoEvents()
-        Start-Sleep -Milliseconds 10
-    }
-    Assert-UiResult ($trial.Enabled -and $choose.Enabled) 'Export releases the shared file selection'
-    $png = @(Get-ChildItem -LiteralPath $fixture -Recurse -Filter '*.png')
-    Assert-UiResult ($png.Count -eq 1 -and $png[0].Name -eq 'A.png') 'Trial export writes the expected file'
+    $outputMode = $window.Controls.Find('OutputMode', $true)[0]
+    Assert-UiResult ($outputMode.SelectedIndex -eq 0) 'Default mode writes directly to the selected directory'
+    $original = Join-Path $fixture 'A.png'
+    $sampleBytes = (Get-FixtureContent $sample)
+    Invoke-Trial
+    Assert-UiResult ([IO.File]::Exists($original) -and @(Get-ChildItem -LiteralPath $fixture -Recurse -Filter '*.png').Count -eq 1) 'First trial writes A.png beside the PSD'
+    $originalBytes = (Get-FixtureContent $original)
+    $unrelated = Join-Path $fixture 'unrelated.png'
+    [IO.File]::Copy($original, $unrelated)
     $saved = [IO.File]::ReadAllLines((Join-Path $fixture 'PsdItemExport/options.txt'))
     Assert-UiResult ([int]$saved[0] -eq $value) 'Export parameters use isolated storage'
 
@@ -118,16 +190,15 @@ try {
     $window.Controls.Find('CanvasHeight', $true)[0].Value = 18
     $window.Controls.Find('CanvasFit', $true)[0].SelectedIndex = 2
     [Windows.Forms.Application]::DoEvents()
-    $trial.PerformClick()
-    $timer.Restart()
-    while ((!$trial.Enabled -or !$choose.Enabled) -and $timer.Elapsed.TotalSeconds -lt 5) {
-        [Windows.Forms.Application]::DoEvents()
-        Start-Sleep -Milliseconds 10
-    }
-    Assert-UiResult ($trial.Enabled -and $choose.Enabled) 'Canvas trial completes'
-    $second = @(Get-ChildItem -LiteralPath $fixture -Recurse -Filter '*.png' |
-        Where-Object { $_.FullName -ne $png[0].FullName })
-    Assert-UiResult ($second.Count -eq 1 -and $second[0].Name -eq 'A.png' -and [IO.File]::Exists($png[0].FullName)) 'Canvas trial keeps the previous PNG'
+    $beforeCancel = Get-FixtureSnapshot
+    Invoke-Trial 'CancelExport'
+    Assert-UiResult ((Get-FixtureSnapshot) -ceq $beforeCancel) 'Cancel leaves all files and folders untouched'
+
+    Invoke-Trial 'NewFolder'
+    $second = @(Get-ChildItem -LiteralPath $fixture -Recurse -Filter 'A.png' |
+        Where-Object { $_.FullName -ne $original })
+    Assert-UiResult ($second.Count -eq 1 -and (Get-FixtureContent $original) -ceq $originalBytes) 'New folder keeps the previous PNG'
+    Assert-UiResult ($outputMode.SelectedIndex -eq 0) 'One-time new folder keeps direct mode'
     $image = [Drawing.Bitmap]::new($second[0].FullName)
     try {
         Assert-UiResult ($image.Width -eq 24 -and $image.Height -eq 18) 'Custom canvas is 24 by 18'
@@ -144,6 +215,18 @@ try {
         Assert-UiResult ($visible -eq 1 -and $centered) 'Original-size layer stays centered with transparent margins and no stroke'
     } finally { $image.Dispose() }
 
+    $customBytes = (Get-FixtureContent $second[0].FullName)
+    Invoke-Trial 'Overwrite'
+    Assert-UiResult ($originalBytes -cne $customBytes -and (Get-FixtureContent $original) -ceq $customBytes) 'Overwrite replaces the exact original path'
+    Assert-UiResult (@(Get-ChildItem -LiteralPath $fixture -Recurse -Filter 'A.png').Count -eq 2) 'Overwrite does not add another file'
+
+    $outputMode.SelectedIndex = 1
+    Invoke-Trial
+    $copies = @(Get-ChildItem -LiteralPath $fixture -Recurse -Filter 'A.png')
+    Assert-UiResult ($copies.Count -eq 3 -and @($copies | Where-Object { (Get-FixtureContent $_.FullName) -cne $customBytes }).Count -eq 0) 'Always-new mode creates a separate folder without prompting'
+    Assert-UiResult ((Get-FixtureContent $sample) -ceq $sampleBytes -and
+        (Get-FixtureContent $unrelated) -ceq $originalBytes) 'Original PSD and unrelated PNG remain intact'
+
     $updated = [IO.File]::ReadAllLines((Join-Path $fixture 'PsdItemExport/options.txt'))
     Assert-UiResult (($updated[0..3] -join '|') -ceq ($saved[0..3] -join '|')) 'Original four settings remain intact'
     $window.Dispose()
@@ -155,6 +238,7 @@ try {
     $window.Show()
     [Windows.Forms.Application]::DoEvents()
     Select-UiTool $window 'PsdItemExport'
+    Assert-UiResult ($window.Controls.Find('OutputMode', $true)[0].SelectedIndex -eq 1) 'Always-new mode survives reopening'
     Assert-UiResult ($window.Controls.Find('UseCanvas', $true)[0].Checked -and
         !$window.Controls.Find('UseStroke', $true)[0].Checked) 'Canvas and stroke switches survive reopening'
     Assert-UiResult ($window.Controls.Find('CanvasWidth', $true)[0].Value -eq 24 -and

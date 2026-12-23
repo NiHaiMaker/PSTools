@@ -15,6 +15,8 @@ Windows 上的独立 PSD 工具箱。选择一份已保存的 PSD，在左侧切
 | [物品快速导出](PsdItemExport-Windows/使用说明.txt) | 自选描边、透明留白、画布尺寸和输出目录，按图层导出 PNG |
 | [图层预览](LayerPreview-Windows/使用说明.txt) | 搜索可见图层，查看名称、尺寸和透明区域 |
 
+**输出位置**　试导出和全部导出默认直接写入指定目录，未指定时使用 PSD 同级目录。有同名 PNG 时，写入前统一列出冲突文件，可选「覆盖同名文件」「新建文件夹」或「取消」。想保留每次的结果，可选「总是新建文件夹」。
+
 导出默认按内容裁边。勾选「固定画布」可统一所有 PNG 的宽高，四周透明留白计入画布。可以只缩小超出范围的物品、将所有物品等比缩放到可用空间，或保留原尺寸并居中裁剪。若只想导出原始像素，可取消外描边并把留白设为 0。
 
 建议使用每件物品独占一层的 sRGB、RGB 8 位 PSD，正常混合，图层和填充不透明度均为 100%。支持普通像素层和带已保存像素的智能对象，忽略旧图层样式。暂不支持分组、蒙版、剪贴、调整层、ZIP 压缩图层或 PSB。
@@ -33,6 +35,7 @@ Windows 上的独立 PSD 工具箱。选择一份已保存的 PSD，在左侧切
 .\build.ps1 -Tool PsdItemExport       # 单独构建物品导出
 .\build.ps1 -Tool LayerPreview        # 单独构建图层预览
 .\tests\Build.Tests.ps1              # 验证多模块构建及打包
+powershell.exe -NoProfile -File .\tests\Export.Tests.ps1
 powershell.exe -NoProfile -STA -File .\tests\Ui.Tests.ps1
 ```
 

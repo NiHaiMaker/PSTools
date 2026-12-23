@@ -277,8 +277,25 @@ internal static class FastExport
         return result+".png";
     }
 
+    public const int Overwrite = 1, NewFolder = 2;
+
+    // 先在目标目录写完 PNG，再替换已确认的文件。新出现的未确认文件由 Move 拒绝覆盖。
+    static void SavePng(Bitmap image, string path, bool replace)
+    {
+        string tmp = Path.Combine(Path.GetDirectoryName(path), Guid.NewGuid().ToString("N") + ".tmp");
+        try {
+            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                image.Save(stream, ImageFormat.Png);
+            if (replace && File.Exists(path)) File.Replace(tmp, path, null);
+            else File.Move(tmp, path);
+        } finally {
+            if (File.Exists(tmp)) File.Delete(tmp);
+        }
+    }
+
     public static string Export(string source,int size,string rgb,int pad,bool first,bool skip,Action<string> report,
-        int canvasWidth=0, int canvasHeight=0, int fit=0, string outputRoot=null)
+        int canvasWidth=0, int canvasHeight=0, int fit=0, string outputRoot=null,
+        bool createFolder=false, Func<string,string[],int> confirm=null)
     {
         Validate(size,pad,canvasWidth,canvasHeight,fit);
         if (size>0 && !Regex.IsMatch(rgb ?? "",@"\A[0-9a-fA-F]{6}\z"))
@@ -292,16 +309,34 @@ internal static class FastExport
         if (items.Count==0) throw new InvalidDataException("没有可见物品。");
         if (first) items=items.Take(1).ToList();
 
-        string parent=string.IsNullOrWhiteSpace(outputRoot) ? Path.GetDirectoryName(source) : outputRoot;
-        string style=size==0 ? "无描边" : size+"px_"+rgb;
-        string canvas=canvasWidth==0 ? "" : "_"+canvasWidth+"x"+canvasHeight;
-        string stem=Path.Combine(parent,Path.GetFileNameWithoutExtension(source)+
-            "_"+(first?"试导出_":"快速PNG_")+style+"_留白"+pad+canvas);
-        string dest=stem;
-        for (int j=2; Directory.Exists(dest)||File.Exists(dest); j++) dest=stem+"_"+j;
-        Directory.CreateDirectory(dest);
-        var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        string[] files=items.Select(item => Path.Combine(dest,UniqueName(item.Name,used))).ToArray();
+        string parent = Path.GetFullPath(string.IsNullOrWhiteSpace(outputRoot)
+            ? Path.GetDirectoryName(Path.GetFullPath(source)) : outputRoot);
+        if (!Directory.Exists(parent)) throw new DirectoryNotFoundException("输出目录不存在：" + parent);
+
+        // 先确定整批文件名，取消时还没有创建文件或子目录。
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string[] names = items.Select(item => UniqueName(item.Name, used)).ToArray();
+        var approved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!createFolder) {
+            string[] existing = names.Where(name => File.Exists(Path.Combine(parent, name))).ToArray();
+            if (existing.Length > 0) {
+                int choice = confirm == null ? 0 : confirm(parent, existing);
+                if (choice == Overwrite) approved.UnionWith(existing);
+                else if (choice == NewFolder) createFolder = true;
+                else return null;
+            }
+        }
+
+        string dest = parent;
+        if (createFolder) {
+            string style = size == 0 ? "无描边" : size + "px_" + rgb;
+            string canvas = canvasWidth == 0 ? "" : "_" + canvasWidth + "x" + canvasHeight;
+            string stem = Path.Combine(parent, Path.GetFileNameWithoutExtension(source) +
+                "_" + (first ? "试导出_" : "快速PNG_") + style + "_留白" + pad + canvas);
+            dest = stem;
+            for (int j = 2; Directory.Exists(dest) || File.Exists(dest); j++) dest = stem + "_" + j;
+            Directory.CreateDirectory(dest);
+        }
         status("正在导出 "+items.Count+" 张 PNG…");
         // 按最大图层和目标画布估算工作内存，避免 8K 画布同时分配多张大图。
         long maxPixels=items.Max(it => (long)(it.W+2*size)*(it.H+2*size));
@@ -311,8 +346,7 @@ internal static class FastExport
         Parallel.For(0,items.Count,new ParallelOptions { MaxDegreeOfParallelism=workers },i =>
         {
             using (Bitmap image=Render(items[i],size,color,pad,samples,canvasWidth,canvasHeight,fit))
-            using (var stream=new FileStream(files[i],FileMode.CreateNew,FileAccess.Write,FileShare.None))
-                image.Save(stream,ImageFormat.Png);
+                SavePng(image, Path.Combine(dest, names[i]), approved.Contains(names[i]));
         });
         status("完成 "+items.Count+" 张");
         return dest;

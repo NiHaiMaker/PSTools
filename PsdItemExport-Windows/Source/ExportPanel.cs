@@ -19,6 +19,7 @@ public sealed class ExportPanel : UserControl
     readonly NumericUpDown canvasWidth = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 512, Name = "CanvasWidth" };
     readonly NumericUpDown canvasHeight = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 512, Name = "CanvasHeight" };
     readonly ComboBox fit = new ComboBox { Name = "CanvasFit", DropDownStyle = ComboBoxStyle.DropDownList };
+    readonly ComboBox outputMode = new ComboBox { Name = "OutputMode", DropDownStyle = ComboBoxStyle.DropDownList };
     readonly TextBox output = new TextBox { Name = "OutputRoot", ReadOnly = true };
     readonly Label hint;
     readonly Label status;
@@ -77,7 +78,10 @@ public sealed class ExportPanel : UserControl
         fixedCanvas.CheckedChanged += UpdateMode;
         fit.SelectedIndexChanged += UpdateMode;
         LabelAt("输出目录", 0, 195);
-        LabelAt("每次新建子目录，同名图片自动编号", 95, 195).Width = 500;
+        outputMode.Items.AddRange(new string[] { "直接导出，重名时询问", "总是新建文件夹" });
+        outputMode.SelectedIndex = 0;
+        outputMode.SetBounds(95, 190, 234, 26);
+        fields.Controls.Add(outputMode);
         output.SetBounds(3, 224, 428, 28);
         output.BackColor = Color.FromArgb(243,246,250);
         output.ForeColor = Muted;
@@ -87,7 +91,7 @@ public sealed class ExportPanel : UserControl
         var reset = ActionButton("跟随 PSD", 552, false);
         reset.SetBounds(552, 221, 94, 31);
         browse.Click += delegate {
-            using (var picker = new FolderBrowserDialog { Description = "选择导出文件夹的存放位置" }) {
+            using (var picker = new FolderBrowserDialog { Description = "选择 PNG 输出目录" }) {
                 if (Directory.Exists(output.Text)) picker.SelectedPath = output.Text;
                 if (picker.ShowDialog(this) == DialogResult.OK) SetOutput(picker.SelectedPath);
             }
@@ -169,10 +173,50 @@ public sealed class ExportPanel : UserControl
                     fixedCanvas.Checked = saved[5] == "1";
                     canvasWidth.Value = cw; canvasHeight.Value = ch; fit.SelectedIndex = mode;
                     SetOutput(saved[9]);
+                    outputMode.SelectedIndex = saved.Length > 10 && saved[10] == "1" ? 1 : 0;
                 }
             }
         } catch (IOException) { status.Text = "配置文件不可读，已使用默认设置。"; }
         catch (UnauthorizedAccessException) { status.Text = "没有权限读取配置，已使用默认设置。"; }
+    }
+
+    int ConfirmExport(string directory, string[] names)
+    {
+        if (InvokeRequired)
+            return (int)Invoke(new Func<string, string[], int>(ConfirmExport), directory, names);
+
+        using (var dialog = new Form {
+            Name = "ExportConflict", Text = "发现同名 PNG", Font = Font,
+            StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+            ClientSize = new Size(528, 348), MaximizeBox = false, MinimizeBox = false,
+            ShowInTaskbar = false, BackColor = Color.White, ForeColor = ForeColor,
+            AutoScaleMode = AutoScaleMode.Dpi
+        }) {
+            var prompt = new Label { Bounds = new Rectangle(18, 15, 492, 28),
+                Text = "输出目录中已有 " + names.Length + " 张同名图片，请选择本次导出方式。" };
+            var path = new TextBox { Bounds = new Rectangle(20, 48, 488, 25), ReadOnly = true,
+                Text = directory, TabStop = false };
+            var conflicts = new ListBox { Name = "Conflicts", Bounds = new Rectangle(20, 85, 488, 146),
+                HorizontalScrollbar = true, IntegralHeight = false, TabStop = false };
+            conflicts.Items.AddRange(names);
+            var note = new Label { Bounds = new Rectangle(18, 241, 492, 44),
+                Text = "覆盖仅替换上列图片。新建文件夹会保留原文件，取消则不写入。" };
+            var overwrite = new Button { Name = "Overwrite", Text = "覆盖同名文件", Bounds = new Rectangle(20,292,152,36),
+                DialogResult = DialogResult.Yes, ForeColor = Color.Firebrick, TabIndex = 2 };
+            var folder = new Button { Name = "NewFolder", Text = "新建文件夹", Bounds = new Rectangle(188,292,152,36),
+                DialogResult = DialogResult.No, TabIndex = 1 };
+            var cancel = new Button { Name = "CancelExport", Text = "取消", Bounds = new Rectangle(356,292,152,36),
+                DialogResult = DialogResult.Cancel, TabIndex = 0 };
+            dialog.Controls.AddRange(new Control[] { prompt, path, conflicts, note, overwrite, folder, cancel });
+            dialog.AcceptButton = cancel;
+            dialog.CancelButton = cancel;
+            dialog.ActiveControl = cancel;
+            switch (dialog.ShowDialog(FindForm())) {
+                case DialogResult.Yes: return FastExport.Overwrite;
+                case DialogResult.No: return FastExport.NewFolder;
+                default: return 0;
+            }
+        }
     }
 
     async void Run(bool first)
@@ -187,6 +231,7 @@ public sealed class ExportPanel : UserControl
         string rgb = ValidColor() ? ColorCode() : "000000";
         int cw = (int)canvasWidth.Value, ch = (int)canvasHeight.Value, mode = fit.SelectedIndex;
         string target = (string)output.Tag;
+        bool createFolder = outputMode.SelectedIndex == 1;
         if (fixedSize && (cw <= 2*p || ch <= 2*p)) {
             status.Text = "画布宽高都必须大于两倍透明留白，请调大画布或减少留白。";
             pad.Focus();
@@ -202,13 +247,14 @@ public sealed class ExportPanel : UserControl
         try {
             IProgress<string> progress = new Progress<string>(s => status.Text = s);
             result = await Task.Run(() => FastExport.Export(source, outlined ? w : 0, rgb, p, first, background, progress.Report,
-                fixedSize ? cw : 0, fixedSize ? ch : 0, mode, target.Length == 0 ? null : target));
+                fixedSize ? cw : 0, fixedSize ? ch : 0, mode, target.Length == 0 ? null : target, createFolder, ConfirmExport));
+            if (result == null) { status.Text = "已取消导出，未写入图片。"; return; }
             open.Text = "打开输出文件夹    " + Path.GetFileName(result);
             open.Visible = true;
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(settings));
                 File.WriteAllLines(settings, new[] { w.ToString(), rgb, p.ToString(), background ? "1" : "0",
-                    outlined ? "1" : "0", fixedSize ? "1" : "0", cw.ToString(), ch.ToString(), mode.ToString(), target });
+                    outlined ? "1" : "0", fixedSize ? "1" : "0", cw.ToString(), ch.ToString(), mode.ToString(), target, createFolder ? "1" : "0" });
             } catch (IOException) { status.Text += "    未能保存参数。"; }
             catch (UnauthorizedAccessException) { status.Text += "    未能保存参数。"; }
         } catch (Exception ex) {
