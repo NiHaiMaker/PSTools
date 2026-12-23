@@ -1,0 +1,15 @@
+/dist/
+*.exe
+*.pdb
+*.zip
+*.atn
+*.psd
+*.psb
+*.png
+options.txt
+current.txt
+.vs/
+bin/
+obj/
+Thumbs.db
+Desktop.ini
