@@ -48,6 +48,7 @@ $flags = [Reflection.BindingFlags]'NonPublic,Public,Instance'
 $ctor = $assembly.GetType('ToolsWindow', $true).GetConstructor($flags, $null, [type[]]@([string],[string]), $null)
 if (!$ctor) { throw 'Missing ToolsWindow(initial, dataRoot).' }
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('PSTools-ui-' + [guid]::NewGuid().ToString('N'))
+$originalContext = [Threading.SynchronizationContext]::Current
 $window = $null
 [IO.Directory]::CreateDirectory($fixture) | Out-Null
 try {
@@ -58,6 +59,8 @@ try {
     $window.Location = [Drawing.Point]::new(-30000, -30000)
     $window.ShowInTaskbar = $false
     $window.Opacity = 0
+    # 此测试由 PowerShell 手工泵消息。让异步操作像 Application.Run 一样回到 STA 窗口线程。
+    [Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Forms.WindowsFormsSynchronizationContext]::new())
     $window.Show()
     [Windows.Forms.Application]::DoEvents()
 
@@ -98,7 +101,7 @@ try {
     $trial = $controls | Where-Object Text -eq '试导出第一张'
     $trial.PerformClick()
     $timer.Restart()
-    while (!$trial.Enabled -and $timer.Elapsed.TotalSeconds -lt 5) {
+    while ((!$trial.Enabled -or !$choose.Enabled) -and $timer.Elapsed.TotalSeconds -lt 5) {
         [Windows.Forms.Application]::DoEvents()
         Start-Sleep -Milliseconds 10
     }
@@ -109,6 +112,7 @@ try {
     Assert-UiResult ([int]$saved[0] -eq $value) 'Export parameters use isolated storage'
 } finally {
     if ($null -ne $window) { $window.Dispose() }
+    [Threading.SynchronizationContext]::SetSynchronizationContext($originalContext)
     $resolved = (Resolve-Path -LiteralPath $fixture).Path
     if ($resolved -eq $fixture -and (Split-Path $resolved -Leaf) -match '^PSTools-ui-[0-9a-f]{32}$') {
         Remove-Item -LiteralPath $resolved -Recurse -Force
