@@ -190,7 +190,7 @@ internal static class Ui
             bool selected = (e.State & DrawItemState.Selected) != 0;
             using (var brush = new SolidBrush(selected ? Tint : Color.White)) e.Graphics.FillRectangle(brush, e.Bounds);
             TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, Rectangle.Inflate(e.Bounds, -8, 0),
-                selected ? Purple : Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                selected ? Purple : Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -200,7 +200,7 @@ internal static class Ui
             Round(g, ClientRectangle, 7, Enabled ? Color.White : Bg, Focused ? Purple : Edge);
             DrawIcon(g, "down", Enabled ? Muted : Disabled, new Rectangle(Width-28,(Height-18)/2,18,18));
             TextRenderer.DrawText(g, Text, Font, new Rectangle(9,0,Width-38,Height), Enabled ? Ink : Disabled,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
 
         protected override void OnSelectedIndexChanged(EventArgs e) { base.OnSelectedIndexChanged(e); Invalidate(); }

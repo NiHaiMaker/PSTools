@@ -7,6 +7,7 @@
 *.psb
 *.png
 options.txt
+presets.txt
 current.txt
 .vs/
 bin/

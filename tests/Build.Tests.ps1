@@ -83,7 +83,7 @@ try {
     Remove-Item -LiteralPath $hook
     Set-ToolFiles Beta @('missing.txt')
     Test-RejectedBuild 'Missing package file'
-    foreach ($file in @('options.txt','current.txt','photo.psd','action.atn','Launch.jsx','preview.jsxbin','file.exe','recent.txt','../build.ps1','sub/../bad','C:/bad','./bad','GUIDE.txt')) {
+    foreach ($file in @('options.txt','presets.txt','current.txt','photo.psd','action.atn','Launch.jsx','preview.jsxbin','file.exe','recent.txt','../build.ps1','sub/../bad','C:/bad','./bad','GUIDE.txt')) {
         Set-ToolFiles Beta @('Guide.txt',$file)
         Test-RejectedBuild 'Invalid package entry'
     }

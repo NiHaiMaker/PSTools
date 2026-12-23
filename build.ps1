@@ -34,7 +34,7 @@ function Get-PSToolsCatalog([string]$SelectedId) {
         foreach ($file in $manifest.files) {
             # 只接受相对路径，拒绝重复文件、个人配置和素材。
             if ($file -isnot [string] -or !$file.Length -or $file -match '[\\,:*?"<>|\x00-\x1f]|^/|//|/$|[ .](/|$)' -or
-                $file -match '(^|/)(options|current|recent)\.txt$|\.(psd|psb|jsx|jsxbin|exe|dll|atn|zip|png|jpe?g|pdb)$' -or $seen.ContainsKey($file)) {
+                $file -match '(^|/)(options|current|recent|presets)\.txt$|\.(psd|psb|jsx|jsxbin|exe|dll|atn|zip|png|jpe?g|pdb)$' -or $seen.ContainsKey($file)) {
                 throw "Invalid package entry in $id - $file"
             }
             $seen[$file] = $true

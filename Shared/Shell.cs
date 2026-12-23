@@ -76,8 +76,8 @@ internal sealed class ToolsWindow : Form
         BackColor = Ui.Bg;
         var executable = typeof(ToolsWindow).Assembly.Location;
         if (executable.Length > 0) Icon = Icon.ExtractAssociatedIcon(executable);
-        ClientSize = new Size(1020, 650);
-        MinimumSize = new Size(944, 638);
+        ClientSize = new Size(1020, 696);
+        MinimumSize = new Size(944, 684);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         AllowDrop = true;

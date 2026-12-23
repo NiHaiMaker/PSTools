@@ -6,14 +6,14 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-public sealed class ExportPanel : UserControl
+public sealed partial class ExportPanel : UserControl
 {
     readonly ToolContext context;
     readonly string settings;
     readonly NumericUpDown width = new NumericUpDown { Minimum = 1, Maximum = 64, Value = 2, Name = "StrokeWidth" };
     readonly NumericUpDown pad = new NumericUpDown { Minimum = 0, Maximum = 128, Value = 2, Name = "PaddingWidth" };
     readonly TextBox hex = new TextBox { Text = "#000000", MaxLength = 7, Name = "StrokeColor" };
-    readonly CheckBox skip = new Ui.Check { Text = "跳过铺满画布的完全不透明底层", Checked = true };
+    readonly CheckBox skip = new Ui.Check { Name = "SkipBackground", Text = "跳过铺满画布的完全不透明底层", Checked = true };
     readonly CheckBox stroke = new Ui.Check { Name = "UseStroke", Text = "外描边", Checked = true };
     readonly CheckBox fixedCanvas = new Ui.Check { Name = "UseCanvas", Text = "固定画布" };
     readonly NumericUpDown canvasWidth = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 512, Name = "CanvasWidth" };
@@ -39,6 +39,7 @@ public sealed class ExportPanel : UserControl
         Font = new Font("Microsoft YaHei UI", 9.5f);
         fields = new Panel { Dock = DockStyle.Fill, Size = Size };
         Controls.Add(fields);
+        var presetBar = BuildPresetBar();
         var style = Group("描边与留白", "stroke");
         var canvas = Group("画布设置", "canvas");
         var directory = Group("输出目录", "folder");
@@ -129,10 +130,10 @@ public sealed class ExportPanel : UserControl
         EventHandler layout = delegate {
             int total = fields.Width, half = (total-14)/2;
             if (total < 660) return;
-            int space = Math.Max(0, Math.Min(22, (fields.Height-405)/2));
+            int space = Math.Max(0, Math.Min(22, (fields.Height-450)/2));
             int room = half-128;
-            style.SetBounds(0,0,half,210+space);
-            canvas.SetBounds(half+14,0,total-half-14,210+space);
+            style.SetBounds(0,presetBar.Height,half,210+space);
+            canvas.SetBounds(half+14,presetBar.Height,total-half-14,210+space);
             widthBox.SetBounds(108,61+space/3,room-124,36);
             colorBox.SetBounds(half-134,61+space/3,114,36);
             padBox.SetBounds(108,111+space*2/3,room,36);
@@ -160,7 +161,7 @@ public sealed class ExportPanel : UserControl
         layout(null, EventArgs.Empty);
         context.FileChanged += ResetOutput;
         ResetOutput(null, EventArgs.Empty);
-        ReadOptions();
+        LoadPresets(ReadOptions());
         UpdateMode(null, EventArgs.Empty);
     }
 
@@ -264,29 +265,25 @@ public sealed class ExportPanel : UserControl
     string ColorCode() { return hex.Text.Trim().TrimStart('#').ToUpperInvariant(); }
     bool ValidColor() { return Regex.IsMatch(ColorCode(), @"\A[0-9A-F]{6}\z"); }
 
-    void ReadOptions()
+    string ReadOptions()
     {
-        if (!File.Exists(settings)) return;
+        if (!File.Exists(settings)) return null;
         try {
             var saved = File.ReadAllLines(settings);
-            int w, p;
-            if (saved.Length >= 4 && int.TryParse(saved[0], out w) && int.TryParse(saved[2], out p) &&
-                w >= 1 && w <= 64 && p >= 0 && p <= 128 && Regex.IsMatch(saved[1], @"\A[0-9A-F]{6}\z")) {
-                width.Value = w; hex.Text = "#" + saved[1]; pad.Value = p; skip.Checked = saved[3] == "1";
-                int cw, ch, mode;
-                if (saved.Length >= 10 && int.TryParse(saved[6], out cw) && int.TryParse(saved[7], out ch) &&
-                    int.TryParse(saved[8], out mode) && cw > 0 && cw <= 8192 && ch > 0 && ch <= 8192 &&
-                    mode >= 0 && mode < fit.Items.Count) {
-                    stroke.Checked = saved[4] == "1";
-                    fixedCanvas.Checked = saved[5] == "1";
-                    canvasWidth.Value = cw; canvasHeight.Value = ch; fit.SelectedIndex = mode;
-                    SetOutput(saved[9]);
-                    lastDirectory = saved.Length > 11 ? saved[11] : saved[9];
-                    outputMode.SelectedIndex = saved.Length > 10 && saved[10] == "1" ? 1 : 0;
-                }
+            if (saved.Length < 4) return null;
+            var values = CaptureValues();
+            Array.Copy(saved, values, saved.Length >= 10 ? 9 : 4);
+            values[9] = saved.Length > 10 ? saved[10] : "0";
+            if (saved.Length >= 10) {
+                SetOutput(saved[9]);
+                lastDirectory = saved.Length > 11 ? saved[11] : saved[9];
             }
+            if (!ValidValues(values)) { status.Text = "配置参数无效，已使用默认设置。"; return null; }
+            ApplyValues(values);
+            return saved.Length > 12 ? saved[12] : null;
         } catch (IOException) { status.Text = "配置文件不可读，已使用默认设置。"; }
         catch (UnauthorizedAccessException) { status.Text = "没有权限读取配置，已使用默认设置。"; }
+        return null;
     }
 
     void SaveOptions(bool directoryOnly)
@@ -302,10 +299,11 @@ public sealed class ExportPanel : UserControl
                 } else values = null;
             }
             if (values == null) {
-                values = new[] { width.Value.ToString(), ValidColor() ? ColorCode() : "000000",
-                    pad.Value.ToString(), skip.Checked ? "1" : "0", stroke.Checked ? "1" : "0",
-                    fixedCanvas.Checked ? "1" : "0", canvasWidth.Value.ToString(), canvasHeight.Value.ToString(),
-                    fit.SelectedIndex.ToString(), "", outputMode.SelectedIndex == 1 ? "1" : "0", "" };
+                values = CaptureValues();
+                Array.Resize(ref values, 13);
+                if (!ValidColor()) values[1] = "000000";
+                values[10] = values[9];
+                values[12] = active == null ? "" : active.Name;
             }
             values[9] = (string)output.Tag;
             values[11] = lastDirectory;
