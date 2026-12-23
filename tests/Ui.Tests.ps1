@@ -245,6 +245,37 @@ try {
         $window.Controls.Find('CanvasHeight', $true)[0].Value -eq 18 -and
         $window.Controls.Find('CanvasFit', $true)[0].SelectedIndex -eq 2) 'Canvas dimensions and original-size mode survive reopening'
 
+    # 通过目录选择器的确认入口测试，选完立即重开，中间不执行导出。
+    $exportType = $assembly.GetType('ExportPanel', $true)
+    $chooseOutput = $exportType.GetMethod('ChooseOutput', $flags)
+    $getPickerPath = $exportType.GetMethod('GetPickerPath', $flags)
+    $reopenExport = {
+        $window.Dispose()
+        $window = $ctor.Invoke([object[]]@($null, $fixture.ToString()))
+        $window.StartPosition = 'Manual'
+        $window.Location = [Drawing.Point]::new(-30000, -30000)
+        $window.ShowInTaskbar = $false
+        $window.Opacity = 0
+        $window.Show()
+        Select-UiTool $window 'PsdItemExport'
+        $panel = Get-VisibleChild $window $exportType
+        $output = $panel.Controls.Find('OutputRoot', $true)[0]
+    }
+    $firstDir = [IO.Directory]::CreateDirectory((Join-Path $fixture '导出 目录一'))
+    $nextDir = [IO.Directory]::CreateDirectory((Join-Path $fixture '导出 目录二'))
+    $panel = Get-VisibleChild $window $exportType
+    $chooseOutput.Invoke($panel, @($firstDir.FullName.ToString()))
+    . $reopenExport
+    Assert-UiResult ($output.Text -eq $firstDir.FullName -and $getPickerPath.Invoke($panel, $null) -eq $firstDir.FullName) 'Remember folder before any export'
+    $chooseOutput.Invoke($panel, @($nextDir.FullName.ToString()))
+    Assert-UiResult ($output.Text -eq $nextDir.FullName -and $getPickerPath.Invoke($panel, $null) -eq $nextDir.FullName) 'Use the newest folder selection'
+    $chooseOutput.Invoke($panel, @(''))
+    Assert-UiResult ($output.Tag -eq '' -and $getPickerPath.Invoke($panel, $null) -eq $nextDir.FullName) 'Following PSD preserves last picker folder'
+    . $reopenExport
+    Assert-UiResult ($output.Tag -eq '' -and $getPickerPath.Invoke($panel, $null) -eq $nextDir.FullName) 'Follow PSD and picker history survive reopening'
+    $nextDir.Delete()
+    Assert-UiResult ($getPickerPath.Invoke($panel, $null) -eq $fixture) 'Missing picker folder falls back to the PSD directory'
+
 } finally {
     if ($null -ne $window) { $window.Dispose() }
     [Threading.SynchronizationContext]::SetSynchronizationContext($originalContext)

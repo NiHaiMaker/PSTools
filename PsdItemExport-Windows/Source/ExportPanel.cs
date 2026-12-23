@@ -27,6 +27,7 @@ public sealed class ExportPanel : UserControl
     readonly Button swatch;
     readonly Panel fields;
     string result;
+    string lastDirectory = "";
     static readonly Color Blue = Color.FromArgb(37, 99, 235);
     static readonly Color Muted = Color.FromArgb(88, 104, 126);
 
@@ -92,11 +93,11 @@ public sealed class ExportPanel : UserControl
         reset.SetBounds(552, 221, 94, 31);
         browse.Click += delegate {
             using (var picker = new FolderBrowserDialog { Description = "选择 PNG 输出目录" }) {
-                if (Directory.Exists(output.Text)) picker.SelectedPath = output.Text;
-                if (picker.ShowDialog(this) == DialogResult.OK) SetOutput(picker.SelectedPath);
+                picker.SelectedPath = GetPickerPath();
+                if (picker.ShowDialog(this) == DialogResult.OK) ChooseOutput(picker.SelectedPath);
             }
         };
-        reset.Click += delegate { SetOutput(""); };
+        reset.Click += delegate { ChooseOutput(""); };
         SetOutput("");
         var trial = ActionButton("试导出第一张", 3, false);
         var all = ActionButton("导出全部", 187, true);
@@ -112,6 +113,23 @@ public sealed class ExportPanel : UserControl
         ResetOutput(null, EventArgs.Empty);
         ReadOptions();
         UpdateMode(null, EventArgs.Empty);
+    }
+
+    // 跟随 PSD 时，实际输出位置和下次手动选目录的起点可以不同。
+    string GetPickerPath()
+    {
+        if (Directory.Exists(lastDirectory)) return lastDirectory;
+        if (String.IsNullOrEmpty(context.FilePath)) return "";
+        string sourceDir = Path.GetDirectoryName(context.FilePath);
+        return Directory.Exists(sourceDir) ? sourceDir : "";
+    }
+
+    void ChooseOutput(string value)
+    {
+        if (value.Length > 0) lastDirectory = value;
+        SetOutput(value);
+        ResetOutput(null, EventArgs.Empty);
+        SaveOptions(true);
     }
 
     void SetOutput(string value)
@@ -173,11 +191,38 @@ public sealed class ExportPanel : UserControl
                     fixedCanvas.Checked = saved[5] == "1";
                     canvasWidth.Value = cw; canvasHeight.Value = ch; fit.SelectedIndex = mode;
                     SetOutput(saved[9]);
+                    lastDirectory = saved.Length > 11 ? saved[11] : saved[9];
                     outputMode.SelectedIndex = saved.Length > 10 && saved[10] == "1" ? 1 : 0;
                 }
             }
         } catch (IOException) { status.Text = "配置文件不可读，已使用默认设置。"; }
         catch (UnauthorizedAccessException) { status.Text = "没有权限读取配置，已使用默认设置。"; }
+    }
+
+    void SaveOptions(bool directoryOnly)
+    {
+        try {
+            string[] values = null;
+            if (directoryOnly && File.Exists(settings)) {
+                values = File.ReadAllLines(settings);
+                if (values.Length >= 10) {
+                    int oldLength = values.Length;
+                    if (oldLength < 12) Array.Resize(ref values, 12);
+                    if (oldLength < 11) values[10] = "0";
+                } else values = null;
+            }
+            if (values == null) {
+                values = new[] { width.Value.ToString(), ValidColor() ? ColorCode() : "000000",
+                    pad.Value.ToString(), skip.Checked ? "1" : "0", stroke.Checked ? "1" : "0",
+                    fixedCanvas.Checked ? "1" : "0", canvasWidth.Value.ToString(), canvasHeight.Value.ToString(),
+                    fit.SelectedIndex.ToString(), "", outputMode.SelectedIndex == 1 ? "1" : "0", "" };
+            }
+            values[9] = (string)output.Tag;
+            values[11] = lastDirectory;
+            Directory.CreateDirectory(Path.GetDirectoryName(settings));
+            File.WriteAllLines(settings, values);
+        } catch (IOException) { status.Text = "未能保存设置，本次选择仍然有效。"; }
+        catch (UnauthorizedAccessException) { status.Text = "没有权限保存设置，本次选择仍然有效。"; }
     }
 
     int ConfirmExport(string directory, string[] names)
@@ -251,12 +296,7 @@ public sealed class ExportPanel : UserControl
             if (result == null) { status.Text = "已取消导出，未写入图片。"; return; }
             open.Text = "打开输出文件夹    " + Path.GetFileName(result);
             open.Visible = true;
-            try {
-                Directory.CreateDirectory(Path.GetDirectoryName(settings));
-                File.WriteAllLines(settings, new[] { w.ToString(), rgb, p.ToString(), background ? "1" : "0",
-                    outlined ? "1" : "0", fixedSize ? "1" : "0", cw.ToString(), ch.ToString(), mode.ToString(), target, createFolder ? "1" : "0" });
-            } catch (IOException) { status.Text += "    未能保存参数。"; }
-            catch (UnauthorizedAccessException) { status.Text += "    未能保存参数。"; }
+            SaveOptions(false);
         } catch (Exception ex) {
             status.Text = "导出未完成";
             MessageBox.Show(this, ex.GetBaseException().Message, "导出未完成", MessageBoxButtons.OK, MessageBoxIcon.Warning);
