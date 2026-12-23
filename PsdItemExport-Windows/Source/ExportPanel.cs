@@ -161,6 +161,8 @@ public sealed partial class ExportPanel : UserControl
         layout(null, EventArgs.Empty);
         context.FileChanged += ResetOutput;
         ResetOutput(null, EventArgs.Empty);
+        // 在读取个人配置前记录界面的出厂参数，避免维护两套初始值。
+        defaultPreset = new Preset(DefaultName, CaptureValues());
         LoadPresets(ReadOptions());
         UpdateMode(null, EventArgs.Empty);
     }
@@ -303,7 +305,7 @@ public sealed partial class ExportPanel : UserControl
                 Array.Resize(ref values, 13);
                 if (!ValidColor()) values[1] = "000000";
                 values[10] = values[9];
-                values[12] = active == null ? "" : active.Name;
+                values[12] = active == defaultPreset ? "" : active == null ? Custom : active.Name;
             }
             values[9] = (string)output.Tag;
             values[11] = lastDirectory;

@@ -76,8 +76,18 @@ $reopen = {
     $list = Get-Field PresetList
 }
 try {
-    # 用之前版本的设置启动。全程不需要 PSD，也不触碰用户目录。
+    # 先检查全新启动，再模拟升级。全程不需要 PSD，也不触碰用户目录。
     $module = [IO.Directory]::CreateDirectory((Join-Path $fixture 'PsdItemExport'))
+    $defaults = 'True|2|#000000|2|False|512|512|0|0|True'
+    . $reopen
+    Assert-Preset ($list.SelectedIndex -eq 0 -and $list.Text -ceq '默认' -and (Get-Parameters) -eq $defaults) 'Start with built-in defaults'
+    Assert-Preset (!(Get-Field UpdatePreset).Enabled -and !(Get-Field RenamePreset).Enabled -and !(Get-Field DeletePreset).Enabled) 'Default cannot be overwritten, renamed or deleted'
+    (Get-Field PaddingWidth).Value = 9
+    Assert-Preset ($list.SelectedIndex -eq 1 -and (Get-Field SavePreset).Enabled -and !(Get-Field UpdatePreset).Enabled) 'Changes to defaults allow saving a copy only'
+    Invoke-Action SavePreset '默认' -Reject
+    $list.SelectedIndex = 0
+    Assert-Preset ((Get-Parameters) -eq $defaults) 'Reselect default to undo changes'
+
     $legacy = @('3','AABBCC','5','1','1','1','128','96','2',$fixture,'1',$fixture)
     [IO.File]::WriteAllLines((Join-Path $module.FullName 'options.txt'), [string[]]$legacy)
     . $reopen
@@ -85,10 +95,10 @@ try {
     $bar = Get-Field PresetBar
     $last = Get-Field DeletePreset
     Assert-Preset ($bar.ClientRectangle.Contains($last.Bounds) -and $list.Right -lt (Get-Field SavePreset).Left) 'Preset controls fit at minimum size'
-    Assert-Preset ($first -eq 'True|3|#AABBCC|5|True|128|96|2|1|True' -and $list.SelectedIndex -eq 0) 'Existing settings are custom'
+    Assert-Preset ($first -eq 'True|3|#AABBCC|5|True|128|96|2|1|True' -and $list.SelectedIndex -eq 1) 'Existing settings are custom'
     Invoke-Action SavePreset '   ' -Reject
     Invoke-Action SavePreset '取消' -Cancel
-    Assert-Preset ($list.Items.Count -eq 1) 'Blank and cancelled names create nothing'
+    Assert-Preset ($list.Items.Count -eq 2) 'Blank and cancelled names create nothing'
     Invoke-Action SavePreset '图标 A'
     Assert-Preset ($list.Text -ceq '图标 A') 'Save and select a named preset without exporting'
 
@@ -103,15 +113,18 @@ try {
     (Get-Field UseCanvas).Checked = $false
     (Get-Field OutputMode).SelectedIndex = 0
     $second = Get-Parameters
-    Assert-Preset ($list.SelectedIndex -eq 0) 'Editing detaches from saved settings'
+    Assert-Preset ($list.SelectedIndex -eq 1) 'Editing detaches from saved settings'
     Invoke-Action SavePreset '图标 a' -Reject
     Invoke-Action SavePreset '图标 B'
-    Assert-Preset ($list.Items.Count -eq 3 -and $list.Text -ceq '图标 B') 'Ignore case when rejecting duplicates'
+    Assert-Preset ($list.Items.Count -eq 4 -and $list.Text -ceq '图标 B') 'Ignore case when rejecting duplicates'
 
     $panel = $list.Parent
     while ($panel.GetType().Name -ne 'ExportPanel') { $panel = $panel.Parent }
     $choose = $panel.GetType().GetMethod('ChooseOutput', $flags)
     $choose.Invoke($panel, @($module.FullName.ToString()))
+    $list.SelectedItem = '默认'
+    . $reopen
+    Assert-Preset ($list.SelectedIndex -eq 0 -and (Get-Parameters) -eq $defaults -and (Get-Field OutputRoot).Tag -eq $module.FullName) 'Default persists without changing output path'
     $list.SelectedItem = '图标 A'
     Assert-Preset ((Get-Parameters) -eq $first -and (Get-Field OutputRoot).Tag -eq $module.FullName) 'Switch all settings without changing output path'
     . $reopen
@@ -124,26 +137,34 @@ try {
     Assert-Preset ((Get-Parameters) -eq $second) 'Cancelled update preserves saved values'
     (Get-Field PaddingWidth).Value = 15
     Invoke-Action UpdatePreset
+    Invoke-Action RenamePreset '默认' -Reject
     Invoke-Action RenamePreset '图标 A' -Reject
     Invoke-Action RenamePreset '背包 物品'
     . $reopen
     Assert-Preset ($list.Text -ceq '背包 物品' -and (Get-Field PaddingWidth).Value -eq 15) 'Update and rename survive reopening'
     Invoke-Action DeletePreset -Cancel
-    Assert-Preset ($list.Items.Count -eq 3) 'Cancel deletion'
+    Assert-Preset ($list.Items.Count -eq 4) 'Cancel deletion'
     $before = Get-Parameters
     Invoke-Action DeletePreset
-    Assert-Preset ($list.SelectedIndex -eq 0 -and (Get-Parameters) -eq $before) 'Delete only the preset, retaining current values'
+    Assert-Preset ($list.SelectedIndex -eq 1 -and (Get-Parameters) -eq $before) 'Delete only the preset, retaining current values'
     . $reopen
-    Assert-Preset ($list.Items.Count -eq 2 -and $list.Items.Contains('图标 A')) 'Only the original preset remains'
+    Assert-Preset ($list.Items.Count -eq 3 -and $list.Items.Contains('图标 A')) 'Only the original personal preset remains'
     $file = Join-Path $module.FullName 'presets.txt'
     $stored = [IO.File]::ReadAllText($file)
     Assert-Preset (!$stored.Contains($fixture)) 'No output path in presets'
     [IO.File]::WriteAllText($file, $stored.Replace('图标 A','外部修改'))
     Invoke-Action SavePreset '新名称'
     Assert-Preset ([IO.File]::ReadAllText($file).Contains('外部修改') -and !$list.Items.Contains('新名称')) 'Preserve changes from another window'
+    [IO.File]::WriteAllText($file, $stored.Replace('图标 A','默认'))
+    . $reopen
+    $list.SelectedItem = '默认（个人）'
+    Assert-Preset ($list.SelectedIndex -eq 2 -and (Get-Field DeletePreset).Enabled -and (Get-Parameters) -eq $first) 'Legacy personal preset named default remains usable'
+    $list.SelectedItem = '默认'
+    . $reopen
+    Assert-Preset ($list.SelectedIndex -eq 0 -and !(Get-Field DeletePreset).Enabled -and (Get-Parameters) -eq $defaults) 'Built-in default stays distinct from a legacy preset'
     [IO.File]::WriteAllText($file, 'incomplete')
     . $reopen
-    Assert-Preset (!(Get-Field SavePreset).Enabled -and $list.Items.Count -eq 1 -and (Get-Field TrialExport).Enabled) 'A damaged preset file does not block export or get overwritten'
+    Assert-Preset (!(Get-Field SavePreset).Enabled -and $list.Items.Count -eq 2 -and $list.Items[0] -ceq '默认' -and (Get-Field TrialExport).Enabled) 'A damaged preset file does not block default or export'
 } finally {
     if ($window) { $window.Dispose() }
     $resolved = (Resolve-Path -LiteralPath $fixture).Path

@@ -7,6 +7,8 @@ using System.Windows.Forms;
 
 public sealed partial class ExportPanel
 {
+    const string DefaultName = "默认";
+    const int DefaultIndex = 0, CustomIndex = 1, FirstUserIndex = 2;
     const string Custom = "自定义";
     const int NameLimit = 32;
 
@@ -26,7 +28,9 @@ public sealed partial class ExportPanel
     readonly Button renamePreset = new Ui.Action { Name = "RenamePreset", Text = "重命名" };
     readonly Button deletePreset = new Ui.Action { Name = "DeletePreset", Text = "删除", ForeColor = Color.Firebrick, Quiet = true };
     string PresetPath { get { return Path.Combine(Path.GetDirectoryName(settings), "presets.txt"); } }
+    readonly Preset defaultPreset;
     Preset active;
+    bool CanEditActive { get { return active != null && active != defaultPreset; } }
     bool syncing;
 
     string[] CaptureValues()
@@ -105,6 +109,8 @@ public sealed partial class ExportPanel
             status.Text = "预设文件无法读取，已暂停保存以保留原文件。";
         }
         active = FindPreset(lastName);
+        if (String.IsNullOrEmpty(lastName) && defaultPreset.Values.SequenceEqual(CaptureValues()))
+            active = defaultPreset;
         RefreshPresets();
         presetList.SelectedIndexChanged += SelectPreset;
         foreach (var n in new[] { width, pad, canvasWidth, canvasHeight }) n.ValueChanged += MarkChanges;
@@ -119,14 +125,24 @@ public sealed partial class ExportPanel
         return presets.Find(p => String.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
     }
 
+    // 旧版允许用户把个人预设命名为「默认」。仅区分显示名称，保留原文件和选中记录。
+    string DisplayName(Preset preset)
+    {
+        if (preset == defaultPreset || preset.Name != DefaultName) return preset.Name;
+        string label = "默认（个人）";
+        for (int n = 2; FindPreset(label) != null; n++) label = "默认（个人 " + n + "）";
+        return label;
+    }
+
     void RefreshPresets()
     {
         syncing = true;
         presetList.BeginUpdate();
         try {
             presetList.Items.Clear();
+            presetList.Items.Add(DefaultName);
             presetList.Items.Add(Custom);
-            foreach (var p in presets) presetList.Items.Add(p.Name);
+            foreach (var p in presets) presetList.Items.Add(DisplayName(p));
         } finally { presetList.EndUpdate(); syncing = false; }
         MarkChanges(null, EventArgs.Empty);
     }
@@ -137,11 +153,12 @@ public sealed partial class ExportPanel
         bool changed = active != null && !active.Values.SequenceEqual(CaptureValues());
         syncing = true;
         try {
-            string caption = changed ? "已修改 · " + active.Name : Custom;
-            if ((string)presetList.Items[0] != caption) presetList.Items[0] = caption;
-            presetList.SelectedIndex = active == null || changed ? 0 : presets.IndexOf(active)+1;
-            updatePreset.Enabled = changed;
-            renamePreset.Enabled = deletePreset.Enabled = active != null;
+            string caption = changed ? "已修改 · " + DisplayName(active) : Custom;
+            if ((string)presetList.Items[CustomIndex] != caption) presetList.Items[CustomIndex] = caption;
+            presetList.SelectedIndex = active == null || changed ? CustomIndex :
+                active == defaultPreset ? DefaultIndex : presets.IndexOf(active) + FirstUserIndex;
+            updatePreset.Enabled = CanEditActive && changed;
+            renamePreset.Enabled = deletePreset.Enabled = CanEditActive;
             savePreset.Text = active == null ? "保存预设…" : "另存为…";
         } finally { syncing = false; }
     }
@@ -150,7 +167,8 @@ public sealed partial class ExportPanel
     {
         int index = presetList.SelectedIndex;
         if (syncing || index < 0) return;
-        active = index == 0 ? null : presets[index-1];
+        active = index == DefaultIndex ? defaultPreset :
+            index == CustomIndex ? null : presets[index - FirstUserIndex];
         if (active != null) {
             syncing = true;
             try { ApplyValues(active.Values); }
@@ -165,7 +183,7 @@ public sealed partial class ExportPanel
 
     void EditPreset(Edit action)
     {
-        if (context.Busy || (active == null && action != Edit.Save)) return;
+        if (context.Busy || (!CanEditActive && action != Edit.Save)) return;
         if (action == Edit.Save || action == Edit.Update) {
             if (!ValidColor()) { status.Text = "请填写六位颜色值，例如 #2463EB。"; hex.Focus(); return; }
             if (!ValidValues(CaptureValues())) { status.Text = "画布宽高都必须大于两倍透明留白。"; pad.Focus(); return; }
@@ -192,8 +210,8 @@ public sealed partial class ExportPanel
         active = selected;
         RefreshPresets();
         status.Text = action == Edit.Delete ? "已删除预设，当前参数保留。" :
-            action == Edit.Rename ? "已重命名预设。" : "已保存预设「" + name + "」。";
-        if (presetList.SelectedIndex > 0) SaveOptions(false);
+            action == Edit.Rename ? "已重命名预设。" : "已保存预设「" + DisplayName(selected) + "」。";
+        if (presetList.SelectedIndex >= FirstUserIndex) SaveOptions(false);
     }
 
     static string PresetLine(Preset p) { return p.Name + "\t" + String.Join("\t", p.Values); }
@@ -234,13 +252,13 @@ public sealed partial class ExportPanel
                 field.SetBounds(21, 50, 412, 38);
                 field.Padding = new Padding(10, 9, 10, 6);
                 input = new TextBox { Name = "PresetName", Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
-                    AccessibleName = "预设名称", MaxLength = NameLimit, Text = action == Edit.Rename ? active.Name : "" };
+                    AccessibleName = "预设名称", MaxLength = NameLimit, Text = action == Edit.Rename ? DisplayName(active) : "" };
                 field.Controls.Add(input);
                 dialog.Controls.Add(field);
                 note.Text = action == Edit.Save ? "保存图像参数和输出方式。切换预设时保留当前输出目录。" :
                     "仅更改名称，已保存的参数保持不变。";
             } else {
-                var title = Caption(dialog, verb + "「" + active.Name + "」？", 19, 10, 416, 56);
+                var title = Caption(dialog, verb + "「" + DisplayName(active) + "」？", 19, 10, 416, 56);
                 title.Font = new Font(Font, FontStyle.Bold);
                 note.Text = action == Edit.Update ? "用当前参数替换这套预设，其他预设保持不变。" :
                     "删除后仍可使用当前参数，已导出的图片会保留。";
@@ -255,8 +273,9 @@ public sealed partial class ExportPanel
                 string name = naming ? input.Text.Trim() : active.Name;
                 if (naming) {
                     string error = null;
-                    var existing = FindPreset(name);
+                    var existing = presets.Find(p => String.Equals(DisplayName(p), name, StringComparison.OrdinalIgnoreCase));
                     if (name.Length == 0) error = "请输入预设名称。";
+                    else if (name == DefaultName) error = "「默认」是内置预设，请换一个名称。";
                     else if (!ValidName(name)) error = "请换一个名称，避开「自定义」和「已修改 · 」前缀。";
                     else if (existing != null && (action != Edit.Rename || existing != active))
                         error = "已有同名预设，请换一个名称。";
