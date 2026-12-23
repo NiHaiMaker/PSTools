@@ -1,13 +1,9 @@
 {
   "name": "物品快速导出",
-  "version": "1.0.0",
-  "files": [
-    "安装到Photoshop.jsx",
-    "使用说明.txt",
-    "Launch.jsx",
-    "ItemExport.exe",
-    "Source/build.cmd",
-    "Source/FastExport.cs",
-    "Source/PsdReader.cs"
-  ]
+  "version": "2.0.0",
+  "order": 10,
+  "description": "为图层添加外描边，自动裁边并分别导出透明 PNG。",
+  "panel": "ExportPanel",
+  "entry": "ItemExport.exe",
+  "files": ["使用说明.txt"]
 }

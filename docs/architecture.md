@@ -1,71 +1,71 @@
-# PSTools 框架规划
+# PSTools 桌面工具框架
 
-PSTools 采用单仓库管理多个 Photoshop 工具。集合提供统一的发现、构建、打包和发布方式。每个工具负责自己的 Photoshop 入口、业务逻辑、配置、测试和卸载。
+## 当前结构
 
-## 当前边界
+PSTools 在构建时把选定的工具面板编译进一个 WinForms 程序。完整构建和单工具构建共用同一个窗口，不扫描用户目录，也不加载第三方脚本或程序集。程序只读取已经保存在磁盘上的 PSD，不连接图像编辑器。
 
-| 层次 | 负责什么 | 当前实现 |
-| --- | --- | --- |
-| 用户入口 | 找到工具、安装、从 Photoshop 启动 | 根 README 和每个工具自己的安装脚本、动作、使用说明 |
-| 工具目录 | 定义工具 ID、名称、版本和发布文件 | 根目录下的 `<Id>-Windows/tool.json`，目录名去掉平台后缀即 ID |
-| 工具实现 | 读写文档、参数、界面、运行时依赖及测试 | 可以是纯 JSX，也可以由 JSX 启动本地程序 |
-| 集合构建 | 发现并筛选工具、调用构建、检查文件、创建 ZIP 和校验文件 | 根 `build.ps1` 与 `tests/Build.Tests.ps1` |
-| 发布 | 维护稳定下载链接、版本记录和验证结果 | GitHub Releases，用户从 ZIP 中按需选择安装 |
-
-集合脚本不负责读取 PSD 或驱动 Photoshop。工具之间不调用对方安装目录里的程序，不共享可变配置。只有多个工具实际需要同一能力时才提取公共代码，并在各自构建时带入必要文件，保证单包可以独立使用。
+| 位置 | 职责 |
+| --- | --- |
+| [Shared/Shell.cs](../Shared/Shell.cs) | 导航、窗口、文件选择、拖放和任务状态。首次选择时创建面板，切换时保留实例 |
+| [Shared/PsdReader.cs](../Shared/PsdReader.cs) | 解码 PSD 图层并返回从上到下的非预乘 BGRA 像素，检查格式和背景范围 |
+| [PsdItemExport-Windows](../PsdItemExport-Windows) | 配置、描边、透明裁切、输出命名和并行写入 |
+| [LayerPreview-Windows](../LayerPreview-Windows) | 名称过滤、异步预览、棋盘格和尺寸显示 |
+| [build.ps1](../build.ps1) | 读取清单、调用模块测试、生成 Catalog.cs、编译和打包 |
+| [tests](../tests) | 共享读取器、模块隔离及窗口交互测试 |
 
 ## 新增一个工具
 
-下面用一个假设的图层重命名脚本演示接入流程。它仅用于说明目录结构，尚未发布。
+在根目录新增 `<Id>-Windows/`。ID 用字母开头，可包含字母、数字和短横线。保留 PSTools 作为集合名称。下面是只读示例，不属于已发布工具。
 
 ```text
-LayerRename-Windows/
+LayerInfo-Windows/
 ├── tool.json
-├── LayerRename.jsx
-└── 使用说明.txt
+├── Source/
+│   └── LayerInfoPanel.cs
+├── 使用说明.txt
+└── build.ps1                 # 可选的模块测试入口
 ```
-
-在 `tool.json` 中列出随包发布的文件。文件名相对于工具目录，子目录用正斜杠分隔。
 
 ```json
 {
-  "name": "图层重命名",
+  "name": "图层信息",
   "version": "1.0.0",
-  "files": ["LayerRename.jsx", "使用说明.txt"]
+  "order": 30,
+  "description": "查看所选文件的信息。",
+  "panel": "LayerInfoPanel",
+  "entry": "LayerInfo.exe",
+  "files": ["使用说明.txt"]
 }
 ```
 
-1. 选择稳定的英文 ID。以字母开头，可使用字母、数字和短横线，保留 `PSTools` 作为全集包名。Windows 下 ID 不区分大小写。
-2. 纯 JSX 工具可直接随包分发。说明中写清启动方式、支持的文档、修改范围和撤销方式。有安装过程的工具在本目录提供 `安装到Photoshop.jsx`。
-3. 需要编译或自动测试时增加模块级 `build.ps1`，接收字符串参数 `-OutputDirectory`。脚本从 `$PSScriptRoot` 定位本模块，测试或编译失败就 `throw`。把测试产物放到传入的临时输出目录，发布文件放在工具目录内并在清单中逐一列出。可参考 [PsdItemExport 构建脚本](../PsdItemExport-Windows/build.ps1)。
-4. 在根目录执行 `./build.ps1 -Tool LayerRename`，检查单包，然后执行 `./build.ps1` 和 `./tests/Build.Tests.ps1`。更新 README 的工具目录、依赖和启动入口。
-5. 用全新用户环境验证首次使用，再验证与其他工具共存、重复安装、保留参数和独立卸载。修改图层的工具还应验证撤销，文件导出工具应验证同名文件、透明度和写入失败。
+`order` 决定导航顺序，同值按 ID 排序。每个面板类名和单工具 EXE 文件名应唯一。构建时由注册表生成面板工厂，编译器会检查面板类型和构造函数。根窗口不包含具体工具的分支。
 
-## 安装与兼容
+```csharp
+using System;
+using System.Windows.Forms;
 
-- 新工具的用户文件放到 `%LOCALAPPDATA%\PSTools\<Id>\`。动作组使用 `PSTools · 工具名`，动作名写清要执行的功能。每个工具只更新或删除自己的动作及目录。安装时保留用户设置。
-- 已发布的物品快速导出继续使用 `%LOCALAPPDATA%\PsdItemExport\`、`Launch.jsx`、`ItemExport.exe`、`options.txt` 和 `current.txt`。动作组「物品快速导出」和动作「描边并导出 PNG」沿用原名，已有用户无需重新安装。移动启动脚本前必须处理已保存动作中的绝对路径。
-- 参数属于工具本身。文档路径由启动脚本在运行时传递，不写入 Git 或分发包。工具应在文档未保存、类型不支持或目标不可写时明确告知用户。
+public sealed class LayerInfoPanel : UserControl
+{
+    public LayerInfoPanel(ToolContext context)
+    {
+        var label = new Label { Dock = DockStyle.Fill, UseMnemonic = false };
+        Controls.Add(label);
+        EventHandler refresh = delegate { label.Text = context.FilePath; };
+        context.FileChanged += refresh;
+        Disposed += delegate { context.FileChanged -= refresh; };
+        refresh(this, EventArgs.Empty);
+    }
+}
+```
 
-## 构建和版本
+- `Source/` 直属 C# 文件随模块参与编译，不单独声明 Main。模块间只依赖公共契约，不能依赖另一模块才能启动。
+- `ToolContext.FilePath` 是当前文件，初始可为空。通过 `FileChanged` 刷新界面。耗时操作放到后台，拒绝过期预览结果。不可中断的任务用 `SetBusy(true)` 锁定文件和导航，在 finally 中恢复。
+- 每个工具的设置位于 `ToolContext.DataRoot/<Id>/`，最近文件由外壳管理。测试使用独立配置目录。
+- 模块的 `build.ps1` 接收 `-OutputDirectory`。测试失败时抛出异常。根脚本按 `files` 白名单附带说明等静态文件，禁止把本地配置、动作、脚本、程序和图片加入该清单。程序由构建脚本单独编译。
+- 用 `./build.ps1 -Tool LayerInfo` 检查独立构建，再运行全集构建、`tests/Build.Tests.ps1` 和 `tests/Ui.Tests.ps1`。同步更新 README 的工具表。
 
-| 命令 | 结果 |
-| --- | --- |
-| `./build.ps1 -List` | 只读取清单，按工具目录排序展示 |
-| `./build.ps1 -Tool PsdItemExport` | 只处理指定工具，输出 `dist/PsdItemExport-Windows-x64.zip` |
-| `./build.ps1` | 处理全部工具，输出 `dist/PSTools-Windows-x64.zip` |
-| `./tests/Build.Tests.ps1` | 用两个临时工具验证隔离、清单校验、失败时保留旧包及 SHA-256 |
+## 发布与兼容
 
-每个包只收录清单列出的文件，工具目录在 ZIP 内保持独立。禁止个人路径配置、生成的动作文件、PSD 原稿和导出图片。发布前检查包内文件及文本内容，确认没有个人路径、密钥和项目素材。
+全集包名固定为 `PSTools-Windows-x64.zip`，单包使用 `<Id>-Windows-x64.zip`。集合使用 Git 标签管理版本，模块使用清单版本。双击 ZIP 根目录下解压出的 EXE 即可启动。发布前核对清单、自动测试、真实 PSD、窗口缩放、两个工具之间的切换及 SHA-256。
 
-集合发布使用 Git 标签 `vMAJOR.MINOR.PATCH`。工具版本由自己的清单维护。仅调整集合脚本和文档时，工具版本保持不变。发布说明列出新增、变更、兼容性和实际验证范围。全集包名保持稳定，发布时同步提供同名 `.sha256`，可按需附加单工具包。
-
-## 后续演进
-
-| 阶段 | 触发条件 | 计划 |
-| --- | --- | --- |
-| 当前 | 一个正式工具 | 独立模块、工具清单、单包和全集构建、自动测试 |
-| 第二个工具 | 确认第二个真实使用场景 | 验证两个工具同时安装及更新。若两者都需要 Photoshop 动作安装，抽取共用安装逻辑，提供可勾选的集合安装入口 |
-| 工具数量继续增长 | 动作面板查找、版本管理成为负担 | 从清单生成统一启动界面，显示已安装版本和可用工具，保留各自的动作快捷入口 |
-
-统一面板、集中更新和公共运行时目前均未实现。新增工具可以直接使用现有独立入口。
+2.0 起移除旧动作安装器、启动脚本、文档请求文件与 Photoshop COM 渲染。原有安装目录由用户管理。新版本不修改、删除或执行旧版文件。

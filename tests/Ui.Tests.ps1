@@ -1,0 +1,116 @@
+﻿# 先运行根目录 build.ps1，再用 powershell.exe -NoProfile -STA -File .\tests\Ui.Tests.ps1。
+# 只验证工具切换和本地图层预览及临时试导出。
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { throw 'Run this script with -STA.' }
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+
+function Assert-UiResult($ok, [string]$description) {
+    if (!$ok) { throw "FAILED: $description" }
+    Write-Host "PASS: $description"
+}
+
+function Get-VisibleChild($parent, [type]$kind) {
+    foreach ($control in $parent.Controls) {
+        if (!$control.Visible) { continue }
+        if ($control -is $kind) { return $control }
+        $match = Get-VisibleChild $control $kind
+        if ($null -ne $match) { return $match }
+    }
+}
+
+function Select-UiTool($window, [string]$id) {
+    $buttons = $window.Controls.Find($id, $true)
+    Assert-UiResult ($buttons.Count -eq 1 -and $buttons[0].CanSelect) "Tool available: $id"
+    $buttons[0].PerformClick()
+    [Windows.Forms.Application]::DoEvents()
+}
+
+# 单图层 1 × 1 RGB 8 位 PSD，图层名 A。无需用户文件。
+function New-SamplePsd([string]$file) {
+    [byte[]]$data = @(
+        56,66,80,83, 0,1, 0,0,0,0,0,0, 0,3, 0,0,0,1, 0,0,0,1, 0,8, 0,3,
+        0,0,0,0, 0,0,0,0, 0,0,0,84, 0,0,0,76, 0,1,
+        0,0,0,0, 0,0,0,0, 0,0,0,1, 0,0,0,1,
+        0,3, 0,0,0,0,0,3, 0,1,0,0,0,3, 0,2,0,0,0,3,
+        56,66,73,77,110,111,114,109, 255,0,0,0,
+        0,0,0,12, 0,0,0,0, 0,0,0,0, 1,65,0,0,
+        0,0,255, 0,0,64, 0,0,32, 0, 0,0,0,0, 0,0,255,64,32
+    )
+    [IO.File]::WriteAllBytes($file, $data)
+}
+
+$exe = Join-Path $PSScriptRoot '../dist/PSTools.exe'
+if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Build the full PSTools suite first.' }
+$assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
+$flags = [Reflection.BindingFlags]'NonPublic,Public,Instance'
+$ctor = $assembly.GetType('ToolsWindow', $true).GetConstructor($flags, $null, [type[]]@([string],[string]), $null)
+if (!$ctor) { throw 'Missing ToolsWindow(initial, dataRoot).' }
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('PSTools-ui-' + [guid]::NewGuid().ToString('N'))
+$window = $null
+[IO.Directory]::CreateDirectory($fixture) | Out-Null
+try {
+    $sample = Join-Path $fixture '示例 1.psd'
+    New-SamplePsd $sample
+    $window = $ctor.Invoke([object[]]@($null, $fixture.ToString()))
+    $window.StartPosition = 'Manual'
+    $window.Location = [Drawing.Point]::new(-30000, -30000)
+    $window.ShowInTaskbar = $false
+    $window.Opacity = 0
+    $window.Show()
+    [Windows.Forms.Application]::DoEvents()
+
+    Select-UiTool $window 'PsdItemExport'
+    $number = Get-VisibleChild $window ([Windows.Forms.NumericUpDown])
+    Assert-UiResult ($null -ne $number) 'Export parameters visible'
+    $value = if ($number.Value -lt $number.Maximum) { $number.Value + 1 } else { $number.Value - 1 }
+    $number.Value = $value
+
+    $source = $window.Controls.Find('SourcePath', $true)[0]
+    $choose = $window.Controls.Find('ChooseFile', $true)[0]
+    $window.Size = $window.MinimumSize
+    [Windows.Forms.Application]::DoEvents()
+    Assert-UiResult ($choose.Visible -and $choose.Parent.ClientRectangle.Contains($choose.Bounds)) 'File button is in view at minimum width'
+    Assert-UiResult ($choose.Left -gt $source.Parent.Right) 'File path does not cover the button'
+    $data = [Windows.Forms.DataObject]::new()
+    $data.SetData([Windows.Forms.DataFormats]::FileDrop, [string[]]@($sample))
+    $drop = [Windows.Forms.DragEventArgs]::new($data, 0, 0, 0, 'Copy', 'Copy')
+    [Windows.Forms.Control].GetMethod('OnDragDrop', $flags).Invoke($source, @($drop))
+    Assert-UiResult ($source.Text -eq $sample) 'Shared path accepts dropped PSD'
+    Assert-UiResult ([IO.File]::ReadAllText((Join-Path $fixture 'recent.txt')) -eq $sample) 'Isolated recent file'
+
+    Select-UiTool $window 'LayerPreview'
+    $list = Get-VisibleChild $window ([Windows.Forms.ListBox])
+    Assert-UiResult ($null -ne $list -and !$number.Visible) 'Preview replaces export controls'
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($list.Items.Count -eq 0 -and $timer.Elapsed.TotalSeconds -lt 5) {
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 10
+    }
+    Assert-UiResult ($list.Items.Count -eq 1 -and $list.GetItemText($list.Items[0]) -eq 'A') 'Preview reads shared PSD'
+
+    Select-UiTool $window 'PsdItemExport'
+    $restored = Get-VisibleChild $window ([Windows.Forms.NumericUpDown])
+    Assert-UiResult ($restored.Value -eq $value -and !$list.Visible) 'Export parameter survives switching'
+    Assert-UiResult ($source.Visible -and $source.Text -eq $sample) 'Shared source remains visible'
+    $controls = $restored.Parent.Controls
+    $trial = $controls | Where-Object Text -eq '试导出第一张'
+    $trial.PerformClick()
+    $timer.Restart()
+    while (!$trial.Enabled -and $timer.Elapsed.TotalSeconds -lt 5) {
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 10
+    }
+    Assert-UiResult ($trial.Enabled -and $choose.Enabled) 'Export releases the shared file selection'
+    $png = @(Get-ChildItem -LiteralPath $fixture -Recurse -Filter '*.png')
+    Assert-UiResult ($png.Count -eq 1 -and $png[0].Name -eq 'A.png') 'Trial export writes the expected file'
+    $saved = [IO.File]::ReadAllLines((Join-Path $fixture 'PsdItemExport/options.txt'))
+    Assert-UiResult ([int]$saved[0] -eq $value) 'Export parameters use isolated storage'
+} finally {
+    if ($null -ne $window) { $window.Dispose() }
+    $resolved = (Resolve-Path -LiteralPath $fixture).Path
+    if ($resolved -eq $fixture -and (Split-Path $resolved -Leaf) -match '^PSTools-ui-[0-9a-f]{32}$') {
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
+}

@@ -11,6 +11,7 @@ Set-StrictMode -Version Latest
 function Get-PSToolsCatalog([string]$SelectedId) {
     $dirs = Get-ChildItem -LiteralPath $PSScriptRoot -Directory -Filter '*-Windows' | Sort-Object Name
     $ids = @{}
+    $entries = @{}
     foreach ($dir in $dirs) {
         $id = $dir.Name -replace '-Windows$', ''
         if ($SelectedId -and $SelectedId -ne $id) { continue }
@@ -24,11 +25,16 @@ function Get-PSToolsCatalog([string]$SelectedId) {
             $manifest.files -isnot [array] -or !$manifest.files.Count) {
             throw "Invalid tool.json in $id"
         }
+        if ($manifest.panel -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$' -or
+            $manifest.entry -notmatch '^[A-Za-z][A-Za-z0-9-]*\.exe$' -or $manifest.entry -eq 'PSTools.exe' -or
+            [string]::IsNullOrWhiteSpace($manifest.description)) { throw "Invalid UI metadata for $id" }
+        if ($entries.ContainsKey($manifest.entry)) { throw "Duplicate single-tool executable: $($manifest.entry)" }
+        $entries[$manifest.entry] = $true
         $seen = @{}
         foreach ($file in $manifest.files) {
             # 只接受相对路径，拒绝重复文件、个人配置和素材。
             if ($file -isnot [string] -or !$file.Length -or $file -match '[\\:*?"<>|\x00-\x1f]|^/|//|/$|[ .](/|$)' -or
-                $file -match '(^|/)(options|current)\.txt$|\.(psd|psb|atn|zip|png|jpe?g|pdb)$' -or $seen.ContainsKey($file)) {
+                $file -match '(^|/)(options|current|recent)\.txt$|\.(psd|psb|jsx|jsxbin|exe|dll|atn|zip|png|jpe?g|pdb)$' -or $seen.ContainsKey($file)) {
                 throw "Invalid package entry in $id - $file"
             }
             $seen[$file] = $true
@@ -39,19 +45,49 @@ function Get-PSToolsCatalog([string]$SelectedId) {
             Version = $manifest.version
             Directory = $dir
             Files = $manifest.files
+            Panel = $manifest.panel
+            Description = $manifest.description
+            Entry = $manifest.entry
+            Order = [int]$manifest.order
         }
     }
 }
 
-$catalog = @(Get-PSToolsCatalog -SelectedId $Tool)
+$catalog = @(Get-PSToolsCatalog -SelectedId $Tool | Sort-Object Order,Id)
 if (!$catalog.Count) { throw "No matching tools. Check the directory names or run .\build.ps1 -List." }
 if ($List) { $catalog | Select-Object Id, Name, Version; return }
 $package = if ($Tool) { $catalog[0].Id } else { 'PSTools' }
 
+# 根脚本按清单生成强类型面板注册表。运行时不扫描或执行外部脚本。
+function ConvertTo-CSharpString([string]$Value) {
+    if ($Value -match '[\x00-\x1f\u0085\u2028\u2029]') { throw 'Control character in tool metadata.' }
+    return '@"' + $Value.Replace('"','""') + '"'
+}
+
 $dist = Join-Path $PSScriptRoot 'dist'
+$work = Join-Path $dist $package
+[IO.Directory]::CreateDirectory($work) | Out-Null
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$reader = Join-Path $PSScriptRoot 'Shared\PsdReader.cs'
+$test = Join-Path $work 'PsdReaderTests.exe'
+& $csc /nologo /optimize+ /platform:x64 /target:exe "/out:$test" $reader "$PSScriptRoot\tests\PsdReaderTests.cs"
+if ($LASTEXITCODE) { throw 'Could not compile PSD reader tests.' }
+& $test
+if ($LASTEXITCODE) { throw 'PSD reader tests failed.' }
+
+
 $entries = [ordered]@{}
+$sources = @($reader, (Join-Path $PSScriptRoot 'Shared\Shell.cs'))
+$lines = @('internal static class Catalog { internal static readonly ToolSpec[] All = new ToolSpec[] {')
+$panels = @{}
 foreach ($module in $catalog) {
     $dir = $module.Directory
+    if ($panels.ContainsKey($module.Panel)) { throw "Duplicate panel $($module.Panel)" }
+    $panels[$module.Panel] = $true
+    $metadata = @($module.Id, $module.Name, $module.Version, $module.Description) | ForEach-Object { ConvertTo-CSharpString $_ }
+    $lines += "new ToolSpec($($metadata -join ', '), c => new $($module.Panel)(c)),"
+    $sources += @(Get-ChildItem -LiteralPath "$($dir.FullName)\Source" -File -Filter '*.cs' | ForEach-Object FullName)
+
     Write-Host "Building $($module.Id) $($module.Version)"
     $out = Join-Path $dist $module.Id
     [IO.Directory]::CreateDirectory($out) | Out-Null
@@ -74,6 +110,15 @@ foreach ($module in $catalog) {
         $entries.Add("$($dir.Name)/$file", $path)
     }
 }
+
+$lines += '}; }'
+$registry = Join-Path $work 'Catalog.cs'
+$lines | Set-Content -LiteralPath $registry -Encoding UTF8
+$name = if ($Tool) { $catalog[0].Entry } else { 'PSTools.exe' }
+$exe = Join-Path $dist $name
+& $csc /nologo /optimize+ /platform:x64 /target:winexe /codepage:65001 "/out:$exe" $registry @sources
+if ($LASTEXITCODE) { throw "Could not compile $name" }
+$entries.Add($name, $exe)
 
 # 先完成全部构建和检查。临时 ZIP 写入成功后再替换同名包。
 Add-Type -AssemblyName System.IO.Compression
