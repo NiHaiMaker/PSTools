@@ -305,7 +305,7 @@ public sealed partial class ExportPanel : UserControl
                 Array.Resize(ref values, 13);
                 if (!ValidColor()) values[1] = "000000";
                 values[10] = values[9];
-                values[12] = active == defaultPreset ? "" : active == null ? Custom : active.Name;
+                values[12] = active == defaultPreset ? "" : active.Name;
             }
             values[9] = (string)output.Tag;
             values[11] = lastDirectory;

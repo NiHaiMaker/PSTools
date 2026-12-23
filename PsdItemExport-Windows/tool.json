@@ -1,6 +1,6 @@
 {
   "name": "物品快速导出",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "order": 10,
   "description": "按图层导出透明 PNG，可选描边、固定画布和输出目录。",
   "panel": "ExportPanel",

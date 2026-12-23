@@ -174,6 +174,17 @@ internal static class Ui
     // Retain ComboBox selection, keyboard navigation and the system drop-down.
     public sealed class Choice : ComboBox
     {
+        string unselectedText = "";
+        public string UnselectedText
+        {
+            get { return unselectedText; }
+            set {
+                if (unselectedText == value) return;
+                unselectedText = value;
+                Invalidate();
+            }
+        }
+
         public Choice()
         {
             DropDownStyle = ComboBoxStyle.DropDownList;
@@ -199,7 +210,7 @@ internal static class Ui
             g.Clear(Parent.BackColor);
             Round(g, ClientRectangle, 7, Enabled ? Color.White : Bg, Focused ? Purple : Edge);
             DrawIcon(g, "down", Enabled ? Muted : Disabled, new Rectangle(Width-28,(Height-18)/2,18,18));
-            TextRenderer.DrawText(g, Text, Font, new Rectangle(9,0,Width-38,Height), Enabled ? Ink : Disabled,
+            TextRenderer.DrawText(g, SelectedIndex < 0 ? UnselectedText : Text, Font, new Rectangle(9,0,Width-38,Height), Enabled ? Ink : Disabled,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
 
