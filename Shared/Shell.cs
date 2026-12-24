@@ -156,7 +156,8 @@ internal sealed class ToolsWindow : Form
             string sourceDirectory = GetSourcePickerDirectory();
             using (var dialog = new OpenFileDialog {
                 Filter = "PSD 文档|*.psd", CheckFileExists = true,
-                InitialDirectory = sourceDirectory
+                InitialDirectory = sourceDirectory,
+                FileName = IsPsd(context.FilePath) ? Path.GetFileName(context.FilePath) : ""
             }) {
                 if (dialog.ShowDialog(this) == DialogResult.OK) context.SelectFile(dialog.FileName);
             }
