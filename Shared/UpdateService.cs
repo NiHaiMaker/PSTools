@@ -66,6 +66,11 @@ internal static class UpdateService
 
     public static async Task CheckAsync(IWin32Window owner, bool manual)
     {
+        if (!AppInfo.UpdateChecksEnabled) {
+            if (manual) MessageBox.Show(owner, "当前为开发版，正式版本发布后开启更新检查。", "检查更新",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
         if (!manual && !ShouldRunAutomaticCheck()) return;
         try {
             Task<UpdateInfo> task;

@@ -1,14 +1,15 @@
 
 internal static class AppInfo
 {
-    public const string Version = "2.5.0";
+    public const string Version = "2.4.2";
+    public static readonly bool UpdateChecksEnabled = false;
     public const string RepositoryUrl = "https://github.com/NiHaiMaker/PSTools";
     public const string ReleasesUrl = RepositoryUrl + "/releases";
     public const string LatestApiUrl = "https://api.github.com/repos/NiHaiMaker/PSTools/releases/latest";
     public const string LatestDownloadUrl = ReleasesUrl + "/latest/download/PSTools.exe";
 
     public static readonly string ReleaseNotes =
-        "PSTools v2.5.0\r\n" +
+        "开发中更新（未发布）\r\n" +
         "• 增加版本日志窗口，集中查看当前版本和最近更新。\r\n" +
         "• 增加手动检查更新，可直接打开官方单文件 EXE 下载。\r\n" +
         "• 使用说明和更新入口统一放在左侧导航，继续保持单 EXE 分发。\r\n\r\n" +
