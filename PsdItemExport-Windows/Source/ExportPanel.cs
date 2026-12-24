@@ -95,7 +95,7 @@ public sealed partial class ExportPanel : UserControl
         usePadding.CheckedChanged += UpdateMode;
         fixedCanvas.CheckedChanged += UpdateMode;
         fit.SelectedIndexChanged += UpdateMode;
-        outputMode.Items.AddRange(new string[] { "直接导出，重名时询问", "总是新建文件夹" });
+        outputMode.Items.AddRange(new string[] { "直接导出，重名时询问", "总是新建文件夹", "直接覆盖" });
         outputMode.SelectedIndex = 0;
         outputMode.AccessibleName = "输出方式";
         directory.Controls.Add(outputMode);
@@ -374,6 +374,9 @@ public sealed partial class ExportPanel : UserControl
         int cw = (int)canvasWidth.Value, ch = (int)canvasHeight.Value, mode = fit.SelectedIndex;
         string target = (string)output.Tag;
         bool createFolder = outputMode.SelectedIndex == 1;
+        bool directOverwrite = outputMode.SelectedIndex == 2;
+        Func<string, string[], int> confirm = ConfirmExport;
+        if (directOverwrite) confirm = delegate(string directory, string[] names) { return FastExport.Overwrite; };
         if (fixedSize && (cw <= 2*p || ch <= 2*p)) {
             status.Text = "画布宽高都必须大于两倍透明留白，请调大画布或减少留白。";
             pad.Focus();
@@ -389,7 +392,7 @@ public sealed partial class ExportPanel : UserControl
         try {
             IProgress<string> progress = new Progress<string>(s => status.Text = s);
             result = await Task.Run(() => FastExport.Export(source, outlined ? w : 0, rgb, p, first, background, progress.Report,
-                fixedSize ? cw : 0, fixedSize ? ch : 0, mode, target.Length == 0 ? null : target, createFolder, ConfirmExport));
+                fixedSize ? cw : 0, fixedSize ? ch : 0, mode, target.Length == 0 ? null : target, createFolder, confirm));
             if (result == null) { status.Text = "已取消导出，未写入图片。"; return; }
             open.Text = "打开输出文件夹    " + Path.GetFileName(result);
             open.Visible = true;

@@ -51,9 +51,10 @@ public sealed partial class ExportPanel
         return v.Length == 11 && int.TryParse(v[0], out w) && w >= 1 && w <= 64 &&
             System.Text.RegularExpressions.Regex.IsMatch(v[1], @"\A[0-9A-F]{6}\z") &&
             int.TryParse(v[2], out p) && p >= 0 && p <= 128 &&
-            new[] { v[3], v[4], v[5], v[9], v[10] }.All(s => s == "0" || s == "1") &&
+            new[] { v[3], v[4], v[5], v[10] }.All(s => s == "0" || s == "1") &&
             int.TryParse(v[6], out x) && x >= 1 && x <= 8192 && int.TryParse(v[7], out y) && y >= 1 && y <= 8192 &&
-            int.TryParse(v[8], out f) && f >= 0 && f <= 2 && (v[5] == "0" || Math.Min(x, y) > 2*p);
+            int.TryParse(v[8], out f) && f >= 0 && f <= 2 && int.TryParse(v[9], out f) && f >= 0 && f <= 2 &&
+            (v[5] == "0" || Math.Min(x, y) > 2*p);
     }
 
     void ApplyValues(string[] v)

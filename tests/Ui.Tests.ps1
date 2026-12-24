@@ -212,6 +212,7 @@ try {
     Assert-UiResult ($trial.CanSelect -and $trial.Parent.ClientRectangle.Contains($trial.Bounds)) 'Trial action is accessible at minimum size'
     $outputMode = $window.Controls.Find('OutputMode', $true)[0]
     Assert-UiResult ($outputMode.SelectedIndex -eq 0) 'Default mode writes directly to the selected directory'
+    Assert-UiResult ($outputMode.Items.Contains('直接覆盖')) 'Direct overwrite mode is available'
     $original = Join-Path $fixture 'A.png'
     $sampleBytes = (Get-FixtureContent $sample)
     Invoke-Trial
