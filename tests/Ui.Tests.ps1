@@ -11,6 +11,19 @@ function Assert-UiResult($ok, [string]$description) {
     Write-Host "PASS: $description"
 }
 
+function Assert-ExportLayout($window) {
+    $preset = $window.Controls.Find('PresetList', $true)[0]
+    Assert-UiResult ($preset.DropDownWidth -eq $preset.Width) "Preset dropdown matches the field width at $($window.Size)"
+    $canvas = $window.Controls.Find('UseCanvas', $true)[0]
+    $widthBox = $window.Controls.Find('CanvasWidthIncrease', $true)[0].Parent
+    Assert-UiResult ($canvas.Right -lt $widthBox.Left -and $canvas.Top -eq $widthBox.Top) "Canvas switch clears the width field at $($window.Size)"
+    $toggle = $window.Controls.Find('UsePadding', $true)[0]
+    $box = $window.Controls.Find('PaddingWidthIncrease', $true)[0].Parent
+    $fit = $window.Controls.Find('CanvasFit', $true)[0]
+    Assert-UiResult ($toggle.Top -eq $box.Top -and $toggle.Bottom -eq $box.Bottom -and
+        $box.Top -eq $fit.Top) "Padding switch, input and canvas fit align at $($window.Size)"
+}
+
 function Get-VisibleChild($parent, [type]$kind) {
     foreach ($control in $parent.Controls) {
         if (!$control.Visible) { continue }
@@ -143,12 +156,14 @@ try {
     [Windows.Forms.Application]::DoEvents()
 
     Select-UiTool $window 'PsdItemExport'
+    Assert-ExportLayout $window
     $versionLog = $window.Controls.Find('VersionLog', $true)[0]
     Assert-UiResult ($versionLog.Visible -and $versionLog.CanSelect) 'Version log entry is available'
     $appInfo = $assembly.GetType('AppInfo', $true)
-    Assert-UiResult ($appInfo.GetField('Version').GetValue($null) -eq '0.0.1' -and
-        $appInfo.GetField('ReleaseNotes').GetValue($null).Contains('开发版') -and
-        $appInfo.GetField('ReleaseNotes').GetValue($null).Contains('下载检查')) 'Embedded release information is available'
+    $version = $appInfo.GetField('Version').GetValue($null)
+    Assert-UiResult ($version -ceq '0.0.1' -and $version -eq [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -and
+        $appInfo.GetField('ReleaseNotes').GetValue($null).StartsWith("PSTools v$version" + [Environment]::NewLine) -and
+        $appInfo.GetField('UpdateChecksEnabled').GetValue($null)) 'Published EXE version matches the release notes and update checks are enabled'
     $number = Get-VisibleChild $window ([Windows.Forms.NumericUpDown])
     Assert-UiResult ($null -ne $number) 'Export parameters visible'
     $paddingSwitch = $window.Controls.Find('UsePadding', $true)[0]
@@ -179,8 +194,10 @@ try {
     $dec.PerformClick()
     Assert-UiResult ($number.Value -eq $value) 'Stroke decrease button'
     $window.Size = [Drawing.Size]::new(1460, 800)
+    Assert-ExportLayout $window
     $window.Size = $window.MinimumSize
     [Windows.Forms.Application]::DoEvents()
+    Assert-ExportLayout $window
     $all = $window.Controls.Find('ExportAll', $true)[0]
     $directory = $window.Controls.Find('OutputRoot', $true)[0].Parent.Parent
     Assert-UiResult ($all.Parent.ClientRectangle.Contains($all.Bounds) -and $all.Top -gt $directory.Bottom) 'Output and export actions fit after resizing'
@@ -260,6 +277,12 @@ try {
     Invoke-Trial 'Overwrite'
     Assert-UiResult ($originalBytes -cne $customBytes -and (Get-FixtureContent $original) -ceq $customBytes) 'Overwrite replaces the exact original path'
     Assert-UiResult (@(Get-ChildItem -LiteralPath $fixture -Recurse -Filter 'A.png').Count -eq 2) 'Overwrite does not add another file'
+
+    [IO.File]::Copy($unrelated, $original, $true)
+    $outputMode.SelectedIndex = 2
+    Invoke-Trial
+    Assert-UiResult ((Get-FixtureContent $original) -ceq $customBytes -and
+        (Get-FixtureContent $unrelated) -ceq $originalBytes) 'Direct overwrite replaces only matching PNGs without prompting'
 
     $outputMode.SelectedIndex = 1
     Invoke-Trial

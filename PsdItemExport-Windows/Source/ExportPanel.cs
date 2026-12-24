@@ -73,7 +73,7 @@ public sealed partial class ExportPanel : UserControl
         skip.ForeColor = Ui.Muted;
         style.Controls.Add(skip);
 
-        fixedCanvas.SetBounds(19, 61, 92, 36);
+        fixedCanvas.Bounds = stroke.Bounds;
         canvas.Controls.Add(fixedCanvas);
         var wBox = Number(canvas, canvasWidth, "画布宽度");
         var hBox = Number(canvas, canvasHeight, "画布高度");
@@ -143,9 +143,9 @@ public sealed partial class ExportPanel : UserControl
             wBox.SetBounds(108,61+space/3,(room-24)/2,36);
             times.Left = wBox.Right;
             hBox.SetBounds(times.Right,61+space/3,half-times.Right-20,36);
-            fit.SetBounds(108,111+space*2/3,room,36);
+            fit.SetBounds(108,padBox.Top,room,36);
             stroke.Top = fixedCanvas.Top = times.Top = widthBox.Top;
-            fitLabel.Top = padBox.Top;
+            usePadding.Top = fitLabel.Top = padBox.Top;
             skip.Top = hint.Top = 162+space;
             hint.Width = half-50;
             directory.SetBounds(0, style.Bottom+14, total, 114+space/2);

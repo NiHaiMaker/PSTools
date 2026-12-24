@@ -21,7 +21,7 @@ public sealed partial class ExportPanel
     }
 
     readonly List<Preset> presets = new List<Preset>();
-    readonly Ui.Choice presetList = new Ui.Choice { Name = "PresetList", AccessibleName = "导出预设", DropDownWidth = 480 };
+    readonly Ui.Choice presetList = new Ui.Choice { Name = "PresetList", AccessibleName = "导出预设" };
     readonly Button savePreset = new Ui.Action { Name = "SavePreset", Text = "保存预设…", ForeColor = Ui.Purple };
     readonly Button updatePreset = new Ui.Action { Name = "UpdatePreset", Text = "更新" };
     readonly Button renamePreset = new Ui.Action { Name = "RenamePreset", Text = "重命名" };
@@ -54,7 +54,7 @@ public sealed partial class ExportPanel
             new[] { v[3], v[4], v[5], v[10] }.All(s => s == "0" || s == "1") &&
             int.TryParse(v[6], out x) && x >= 1 && x <= 8192 && int.TryParse(v[7], out y) && y >= 1 && y <= 8192 &&
             int.TryParse(v[8], out f) && f >= 0 && f <= 2 && int.TryParse(v[9], out f) && f >= 0 && f <= 2 &&
-            (v[5] == "0" || Math.Min(x, y) > 2*p);
+            (v[5] == "0" || v[10] == "0" || Math.Min(x, y) > 2*p);
     }
 
     void ApplyValues(string[] v)
@@ -90,18 +90,23 @@ public sealed partial class ExportPanel
         return bar;
     }
 
+    static Preset ParsePresetLine(string line)
+    {
+        var parts = line.Split('\t');
+        var values = parts.Skip(1).ToArray();
+        // 旧预设始终使用保存的留白值。加载与保存前的冲突检查都要补齐开关。
+        if (values.Length == 10) values = values.Concat(new[] { "1" }).ToArray();
+        return new Preset(parts[0], values);
+    }
+
     void LoadPresets(string lastName)
     {
         try {
             if (File.Exists(PresetPath)) {
-                foreach (string line in File.ReadAllLines(PresetPath)) {
-                    string[] parts = line.Split('\t');
-                    string name = parts[0];
-                    var values = parts.Skip(1).ToArray();
-                    if (values.Length == 10) values = values.Concat(new[] { "1" }).ToArray();
-                    if (!ValidName(name) || !ValidValues(values) || FindPreset(name) != null)
+                foreach (var preset in File.ReadAllLines(PresetPath).Select(ParsePresetLine)) {
+                    if (!ValidName(preset.Name) || !ValidValues(preset.Values) || FindPreset(preset.Name) != null)
                         throw new InvalidDataException();
-                    presets.Add(new Preset(name, values));
+                    presets.Add(preset);
                 }
             }
         } catch (Exception e) {
@@ -152,8 +157,8 @@ public sealed partial class ExportPanel
         bool changed = !active.Values.SequenceEqual(CaptureValues());
         syncing = true;
         try {
-            // 编辑状态只在收起时显示。清空选中索引后可以再次选择原预设恢复参数。
-            presetList.UnselectedText = changed ? DisplayName(active) + " · 已修改" : "";
+            // 修改后仍显示原名，清空索引以便重选同一预设恢复参数。
+            presetList.UnselectedText = changed ? DisplayName(active) : "";
             presetList.SelectedIndex = changed ? -1 :
                 active == defaultPreset ? DefaultIndex : presets.IndexOf(active) + FirstUserIndex;
             updatePreset.Enabled = CanEditActive && changed;
@@ -219,12 +224,7 @@ public sealed partial class ExportPanel
         try {
             File.WriteAllLines(temp, next.Select(PresetLine));
             if (File.Exists(file)) {
-                var current = File.ReadAllLines(file).Select(delegate(string line) {
-                    string[] parts = line.Split('\t');
-                    if (parts.Length == 11) return line;
-                    if (parts.Length == 10) return line + "\t1";
-                    return line;
-                });
+                var current = File.ReadAllLines(file).Select(ParsePresetLine).Select(PresetLine);
                 if (!current.SequenceEqual(presets.Select(PresetLine))) return false;
                 File.Replace(temp, file, null);
             } else {

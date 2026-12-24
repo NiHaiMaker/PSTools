@@ -53,8 +53,8 @@ function Assert-Preset($ok, [string]$description) {
     Write-Host "PASS: $description"
 }
 function Assert-Modified([string]$name, [string]$items) {
-    Assert-Preset ($list.SelectedIndex -eq -1 -and $list.UnselectedText -ceq "$name · 已修改" -and
-        ($list.Items -join '|') -ceq $items) "Edits to $name keep the dropdown limited to $items"
+    Assert-Preset ($list.SelectedIndex -eq -1 -and $list.UnselectedText -ceq $name -and
+        ($list.Items -join '|') -ceq $items) "Edits show only the preset name '$name' and keep the list limited to $items"
 }
 function Get-Parameters {
     @((Get-Field UseStroke).Checked, (Get-Field StrokeWidth).Value, (Get-Field StrokeColor).Text,
@@ -173,6 +173,25 @@ try {
     $list.SelectedItem = '默认'
     . $reopen
     Assert-Preset ($list.SelectedIndex -eq 0 -and !(Get-Field DeletePreset).Enabled -and (Get-Parameters) -eq $defaults) 'Built-in default stays distinct from a legacy preset'
+
+    # v2.5.0 的每行包含名称与十个参数，尚无透明留白开关。
+    $oldRow = @('旧图标',3,'AABBCC',5,1,1,1,128,96,2,1) -join "`t"
+    [IO.File]::WriteAllText($file, $oldRow)
+    . $reopen
+    $list.SelectedItem = '旧图标'
+    Assert-Preset ((Get-Field UsePadding).Checked -and (Get-Parameters) -eq $first) 'Old preset enables its saved padding'
+    Invoke-Action RenamePreset '升级图标'
+    . $reopen
+    Assert-Preset ($list.Text -ceq '升级图标' -and (Get-Field UsePadding).Checked -and (Get-Parameters) -eq $first) 'First write migrates a v2.5.0 preset without a false conflict'
+
+    (Get-Field UsePadding).Checked = $false
+    (Get-Field CanvasWidth).Value = 8
+    Invoke-Action UpdatePreset
+    . $reopen
+    Assert-Preset ($list.Text -ceq '升级图标' -and !(Get-Field UsePadding).Checked -and
+        (Get-Field PaddingWidth).Value -eq 5 -and (Get-Field CanvasWidth).Value -eq 8 -and
+        (Get-Field UseCanvas).Checked) 'Disabled padding does not constrain a small fixed canvas on save or reopen'
+
     [IO.File]::WriteAllText($file, 'incomplete')
     . $reopen
     Assert-Preset (!(Get-Field SavePreset).Enabled -and ($list.Items -join '|') -ceq '默认' -and (Get-Field TrialExport).Enabled) 'A damaged preset file does not block default or export'
