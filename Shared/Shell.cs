@@ -153,7 +153,11 @@ internal sealed class ToolsWindow : Form
             ForeColor = Ui.Purple, Anchor = AnchorStyles.Top | AnchorStyles.Right };
         file.Controls.Add(choose);
         choose.Click += delegate {
-            using (var dialog = new OpenFileDialog { Filter = "PSD 文档|*.psd", CheckFileExists = true }) {
+            string sourceDirectory = GetSourcePickerDirectory();
+            using (var dialog = new OpenFileDialog {
+                Filter = "PSD 文档|*.psd", CheckFileExists = true,
+                InitialDirectory = sourceDirectory
+            }) {
                 if (dialog.ShowDialog(this) == DialogResult.OK) context.SelectFile(dialog.FileName);
             }
         };
@@ -191,6 +195,13 @@ internal sealed class ToolsWindow : Form
     static bool IsPsd(string file)
     {
         return File.Exists(file) && file.EndsWith(".psd", StringComparison.OrdinalIgnoreCase);
+    }
+
+    string GetSourcePickerDirectory()
+    {
+        if (String.IsNullOrEmpty(context.FilePath)) return "";
+        string currentDirectory = Path.GetDirectoryName(context.FilePath);
+        return Directory.Exists(currentDirectory) ? currentDirectory : "";
     }
 
     void DisplayPath()

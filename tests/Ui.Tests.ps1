@@ -189,6 +189,9 @@ try {
     [Windows.Forms.Control].GetMethod('OnDragDrop', $flags).Invoke($source, @($drop))
     Assert-UiResult ($source.Text -eq $sample) 'Shared path accepts dropped PSD'
     Assert-UiResult ([IO.File]::ReadAllText((Join-Path $fixture 'recent.txt')) -eq $sample) 'Isolated recent file'
+    $shell = $assembly.GetType('ToolsWindow', $true)
+    $pickerDirectory = $shell.GetMethod('GetSourcePickerDirectory', $flags).Invoke($window, $null)
+    Assert-UiResult ($pickerDirectory -eq $fixture) 'PSD picker remembers the last source directory'
 
     Select-UiTool $window 'LayerPreview'
     Assert-UiResult ($help.AccessibleName -eq '图层预览使用说明') 'Help follows the selected tool'
