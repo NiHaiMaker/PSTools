@@ -143,6 +143,11 @@ try {
     [Windows.Forms.Application]::DoEvents()
 
     Select-UiTool $window 'PsdItemExport'
+    $versionLog = $window.Controls.Find('VersionLog', $true)[0]
+    Assert-UiResult ($versionLog.Visible -and $versionLog.CanSelect) 'Version log entry is available'
+    $appInfo = $assembly.GetType('AppInfo', $true)
+    Assert-UiResult ($appInfo.GetField('Version').GetValue($null) -eq '2.5.0' -and
+        $appInfo.GetField('ReleaseNotes').GetValue($null).Contains('检查更新')) 'Embedded release information is available'
     $number = Get-VisibleChild $window ([Windows.Forms.NumericUpDown])
     Assert-UiResult ($null -ne $number) 'Export parameters visible'
     $value = if ($number.Value -lt $number.Maximum) { $number.Value + 1 } else { $number.Value - 1 }

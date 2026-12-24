@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 public sealed class ToolContext
@@ -50,7 +51,7 @@ internal sealed class ToolsWindow : Form
     readonly Panel workspace = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Bg };
     readonly Label heading, description, version, fileName;
     readonly TextBox path;
-    readonly Button choose, help;
+    readonly Button choose, help, versionLog;
     ToolSpec currentTool;
     readonly string recent;
 
@@ -115,6 +116,12 @@ internal sealed class ToolsWindow : Form
         };
         help.Click += delegate { ShowToolHelp(currentTool); };
         nav.Controls.Add(help);
+        versionLog = new Ui.Action {
+            Name = "VersionLog", Text = "版本日志", Bounds = new Rectangle(14, 504, 174, 44),
+            Anchor = AnchorStyles.Left | AnchorStyles.Bottom, Navigation = true, Icon = "info", ForeColor = Ui.Muted
+        };
+        versionLog.Click += delegate { ShowVersionLog(); };
+        nav.Controls.Add(versionLog);
 
         var top = new Panel { Dock = DockStyle.Top, Size = new Size(764, 179) };
         main.Controls.Add(workspace);
@@ -160,7 +167,7 @@ internal sealed class ToolsWindow : Form
         DragDrop += OnDropFile;
         path.DragDrop += OnDropFile;
         var list = new FlowLayoutPanel {
-            Bounds = new Rectangle(0, 122, nav.Width-1, help.Top - 140), WrapContents = false, AutoScroll = true,
+            Bounds = new Rectangle(0, 122, nav.Width-1, versionLog.Top - 140), WrapContents = false, AutoScroll = true,
             FlowDirection = FlowDirection.TopDown, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Bottom
         };
         nav.Controls.Add(list);
@@ -255,6 +262,49 @@ internal sealed class ToolsWindow : Form
         }
     }
 
+    void ShowVersionLog()
+    {
+        using (var dialog = new Form {
+            Name = "VersionLogDialog", Text = "PSTools · 版本日志", Font = Font,
+            BackColor = Color.White, ForeColor = Ui.Ink, StartPosition = FormStartPosition.CenterParent,
+            ShowInTaskbar = false, ClientSize = new Size(640, 500), MinimumSize = new Size(440, 340),
+            AutoScaleMode = AutoScaleMode.Dpi, Padding = new Padding(20)
+        }) {
+            var header = new Panel { Dock = DockStyle.Top, Height = 54 };
+            var title = Caption(header, "版本日志", 0, 0, 360, 30, 16, Ui.Ink, true);
+            var current = Caption(header, "当前版本 v" + AppInfo.Version, 0, 30, 360, 22, 9, Ui.Muted);
+            dialog.Controls.Add(header);
+            var text = new RichTextBox {
+                Name = "ReleaseNotes", Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
+                ReadOnly = true, BackColor = Color.White, ForeColor = Ui.Ink,
+                DetectUrls = true, Text = AppInfo.ReleaseNotes, ScrollBars = RichTextBoxScrollBars.Vertical
+            };
+            var bottom = new FlowLayoutPanel {
+                Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false
+            };
+            var check = new Ui.Action { Name = "CheckUpdate", Text = "检查更新", Size = new Size(110, 36), Icon = "download" };
+            var release = new Ui.Action { Name = "OpenReleases", Text = "打开发布页", Size = new Size(112, 36), Quiet = true };
+            var close = new Ui.Action { Name = "CloseVersionLog", Text = "关闭", Size = new Size(88, 36), Primary = true,
+                DialogResult = DialogResult.Cancel, Margin = new Padding(8, 0, 0, 0) };
+            release.Click += delegate {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AppInfo.ReleasesUrl) { UseShellExecute = true });
+            };
+            check.Click += async delegate {
+                check.Enabled = false;
+                try { await UpdateService.CheckAsync(dialog, true); }
+                finally { check.Enabled = true; }
+            };
+            bottom.Controls.Add(check);
+            bottom.Controls.Add(release);
+            bottom.Controls.Add(close);
+            dialog.Controls.Add(text);
+            dialog.Controls.Add(bottom);
+            dialog.CancelButton = close;
+            dialog.ShowDialog(this);
+        }
+    }
+
     string Dropped(DragEventArgs e)
     {
         var files = e.Data.GetData(DataFormats.FileDrop) as string[];
@@ -267,6 +317,8 @@ internal sealed class ToolsWindow : Form
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new ToolsWindow(args.FirstOrDefault(), ToolContext.DefaultRoot));
+        var window = new ToolsWindow(args.FirstOrDefault(), ToolContext.DefaultRoot);
+        window.Shown += async delegate { await UpdateService.CheckAsync(window, false); };
+        Application.Run(window);
     }
 }

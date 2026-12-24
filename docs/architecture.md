@@ -8,6 +8,8 @@ PSTools 在构建时把选定的工具面板和使用说明编译进一个 WinFo
 | --- | --- |
 | [Shared/Shell.cs](../Shared/Shell.cs) | 导航、窗口、文件选择、拖放和任务状态。首次选择时创建面板，切换时保留实例 |
 | [Shared/Ui.cs](../Shared/Ui.cs) | 各工具共用的配色、图标绘制、卡片、输入框和按钮。应用图标由构建脚本从 `Shared/PSTools.ico` 编入 EXE |
+| [Shared/AppInfo.cs](../Shared/AppInfo.cs) | 集合版本号、GitHub 发布地址和内置版本日志 |
+| [Shared/UpdateService.cs](../Shared/UpdateService.cs) | GitHub 最新版本检查。只提示并打开官方下载页，不在运行中替换 EXE |
 | [Shared/PsdReader.cs](../Shared/PsdReader.cs) | 解码 PSD 图层并返回从上到下的非预乘 BGRA 像素，检查格式和背景范围 |
 | [PsdItemExport-Windows](../PsdItemExport-Windows) | 配置、描边、透明裁切、输出命名和并行写入 |
 | [LayerPreview-Windows](../LayerPreview-Windows) | 名称过滤、异步预览、棋盘格和尺寸显示 |

@@ -2,13 +2,13 @@
 
 Windows 上的独立 PSD 工具箱。选择一份已保存的 PSD，在左侧切换图层预览与批量描边导出。读取、预览、描边及写入全部在本机完成，无需安装或启动 Photoshop。
 
-**[下载 PSTools.exe（Windows x64）](https://github.com/NiHaiMaker/PSTools/releases/latest/download/PSTools.exe)** · [版本记录](https://github.com/NiHaiMaker/PSTools/releases) · [接入新工具](docs/architecture.md)
+**[下载 PSTools.exe（Windows x64）](https://github.com/NiHaiMaker/PSTools/releases/latest/download/PSTools.exe)** · [版本记录](docs/changelog.md) · [接入新工具](docs/architecture.md)
 
 ## 使用
 
 1. 下载后直接双击 **PSTools.exe**。需要 Windows x64 和 .NET Framework 4.8。程序未签名，GitHub 的 Source code 包需要自行构建。
 2. 点击「选择 PSD」或拖入文件。也可以把 PSD 拖到程序图标上启动。
-3. 在左侧选择工具。切换时保留当前文件及已填写的参数。点击「使用说明」查看当前工具的内置帮助。
+3. 在左侧选择工具。切换时保留当前文件及已填写的参数。点击「使用说明」查看当前工具的内置帮助，点击「版本日志」查看更新内容并手动检查新版本。
 
 | 工具 | 用途 |
 | --- | --- |
@@ -26,6 +26,12 @@ Windows 上的独立 PSD 工具箱。选择一份已保存的 PSD，在左侧切
 ## 从 1.x 升级
 
 直接运行新版 EXE。新版没有 Photoshop 安装脚本、动作或 COM 依赖，不读取或修改旧版安装目录。原始 PSD 保持不变。本地抗锯齿算法与旧版 Photoshop 渲染存在细微差异，建议先试导出。最近文件与导出设置保存在 `%LOCALAPPDATA%\PSTools`。
+
+## 版本日志与更新
+
+程序左侧的「版本日志」会显示最近版本的更新内容。「检查更新」只访问 GitHub 公开 API，发现新版本后打开官方发布页。程序启动后每天最多自动检查一次。下载后关闭正在运行的旧程序，再用下载的 `PSTools.exe` 替换旧文件。检查失败不会影响本地 PSD 处理，程序也不会在后台替换正在运行的 EXE。
+
+完整版本记录见 [docs/changelog.md](docs/changelog.md)。
 
 ## 构建与测试
 

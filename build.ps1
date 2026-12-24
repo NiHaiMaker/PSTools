@@ -78,7 +78,8 @@ if ($LASTEXITCODE) { throw 'PSD reader tests failed.' }
 
 
 $resources = @()
-$sources = @($reader, (Join-Path $PSScriptRoot 'Shared\Shell.cs'), (Join-Path $PSScriptRoot 'Shared\Ui.cs'))
+$sources = @($reader, (Join-Path $PSScriptRoot 'Shared\Shell.cs'), (Join-Path $PSScriptRoot 'Shared\Ui.cs'),
+    (Join-Path $PSScriptRoot 'Shared\AppInfo.cs'), (Join-Path $PSScriptRoot 'Shared\UpdateService.cs'))
 $lines = @('internal static class Catalog { internal static readonly ToolSpec[] All = new ToolSpec[] {')
 $panels = @{}
 foreach ($module in $catalog) {
