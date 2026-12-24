@@ -14,11 +14,11 @@ public sealed partial class ExportPanel : UserControl
     readonly NumericUpDown pad = new NumericUpDown { Minimum = 0, Maximum = 128, Value = 2, Name = "PaddingWidth" };
     readonly TextBox hex = new TextBox { Text = "#000000", MaxLength = 7, Name = "StrokeColor" };
     readonly CheckBox skip = new Ui.Check { Name = "SkipBackground", Text = "跳过铺满画布的完全不透明底层", Checked = true };
-    readonly CheckBox stroke = new Ui.Check { Name = "UseStroke", Text = "外描边", Checked = true };
-    readonly CheckBox usePadding = new Ui.Check { Name = "UsePadding", Text = "透明留白", Checked = true };
+    readonly CheckBox stroke = new Ui.Check { Name = "UseStroke", Text = "外描边" };
+    readonly CheckBox usePadding = new Ui.Check { Name = "UsePadding", Text = "透明留白" };
     readonly CheckBox fixedCanvas = new Ui.Check { Name = "UseCanvas", Text = "固定画布" };
-    readonly NumericUpDown canvasWidth = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 512, Name = "CanvasWidth" };
-    readonly NumericUpDown canvasHeight = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 512, Name = "CanvasHeight" };
+    readonly NumericUpDown canvasWidth = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 200, Name = "CanvasWidth" };
+    readonly NumericUpDown canvasHeight = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 200, Name = "CanvasHeight" };
     readonly ComboBox fit = new Ui.Choice { Name = "CanvasFit", DropDownStyle = ComboBoxStyle.DropDownList };
     readonly ComboBox outputMode = new Ui.Choice { Name = "OutputMode", DropDownStyle = ComboBoxStyle.DropDownList };
     readonly TextBox output = new TextBox { Name = "OutputRoot", ReadOnly = true };
@@ -82,7 +82,7 @@ public sealed partial class ExportPanel : UserControl
         times.ForeColor = Ui.Muted;
         var fitLabel = Caption(canvas, "内容适配", 18, 111, 86, 36);
         fit.Items.AddRange(new string[] { "只缩小，不放大", "等比缩放，可放大", "原尺寸居中，超出裁剪" });
-        fit.SelectedIndex = 0;
+        fit.SelectedIndex = 2;
         fit.AccessibleName = "内容适配";
         canvas.Controls.Add(fit);
         hint = Caption(canvas, "", 39, 162, 272, 34);

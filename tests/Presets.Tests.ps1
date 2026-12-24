@@ -82,7 +82,7 @@ $reopen = {
 try {
     # 先检查全新启动，再模拟升级。全程不需要 PSD，也不触碰用户目录。
     $module = [IO.Directory]::CreateDirectory((Join-Path $fixture 'PsdItemExport'))
-    $defaults = 'True|2|#000000|2|False|512|512|0|0|True'
+    $defaults = 'False|2|#000000|2|False|200|200|2|0|True'
     . $reopen
     Assert-Preset ($list.SelectedIndex -eq 0 -and ($list.Items -join '|') -ceq '默认' -and (Get-Parameters) -eq $defaults) 'Start with the built-in default only'
     Assert-Preset (!(Get-Field UpdatePreset).Enabled -and !(Get-Field RenamePreset).Enabled -and !(Get-Field DeletePreset).Enabled) 'Default cannot be overwritten, renamed or deleted'
