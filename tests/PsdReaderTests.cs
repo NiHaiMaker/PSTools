@@ -144,8 +144,14 @@ internal static class PsdReaderTests
             9,5,1,255, 10,6,2,255, 11,7,3,255, 12,8,4,64
         }), "Translucent RLE bottom layer retains straight alpha");
 
-        foreach (string tag in new[] { "lsct", "iOpa", "brit", "vmsk" })
+        WritePsd(file, new[] { new Layer("组") { Tag = "lsct" }, top });
+        Check(PsdReader.Read(file).Count == 1 && PsdReader.Read(file)[0].Name == top.Name,
+              "Skip group container and keep child layer");
+
+        foreach (string tag in new[] { "iOpa", "brit" })
             Reject<NotSupportedException>(file, new Layer("未支持") { Tag = tag }, "Unsupported " + tag);
+        WritePsd(file, new[] { new Layer("矢量蒙版") { Tag = "vmsk" } });
+        Check(PsdReader.Read(file).Single().Name == "矢量蒙版", "Ignore vector mask metadata and keep pixels");
         Reject<NotSupportedException>(file, new Layer("ZIP") { Red = new byte[] { 0,2,0,0 } }, "ZIP compression");
         Reject<InvalidDataException>(file, new Layer("Raw") { Red = new byte[] { 0,0,1 } }, "Truncated raw channel");
         Reject<InvalidDataException>(file, new Layer("RLE") {

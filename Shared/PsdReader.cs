@@ -61,6 +61,7 @@ public static class PsdReader
         it.Name=Encoding.Default.GetString(r.ReadBytes(n));
         s.Position+=(3-n)&3;
         string unsupported=null;
+        bool group=false;
         while(s.Position+12<=end)
         {
             int sig=I32(r), key=I32(r);
@@ -72,7 +73,8 @@ public static class PsdReader
                 if(len<0 || s.Position+len>block) throw new InvalidDataException("PSD 图层名无效。");
                 it.Name=Encoding.BigEndianUnicode.GetString(r.ReadBytes(len)).TrimEnd('\0');
             }
-            if(key==0x6c736374 || key==0x6c73646b) throw new NotSupportedException("暂不支持分组图层。");
+            // 分组记录自身没有可导出的像素。跳过容器，继续读取其中的普通图层。
+            if(key==0x6c736374 || key==0x6c73646b) group=true;
             if(key==0x694f7061) // iOpa
             {
                 if(s.Position>=block) throw new InvalidDataException("填充不透明度数据无效。");
@@ -86,11 +88,13 @@ public static class PsdReader
                 case "mixr": case "clrL": case "nvrt": case "post": case "thrs":
                 case "grdm": case "selc": unsupported="调整图层"; break;
                 case "SoCo": case "PtFl": case "GdFl": unsupported="填充图层"; break;
-                case "vmsk": case "vsms": unsupported="矢量蒙版"; break;
+                // Photoshop 形状/矢量蒙版通常同时保存了可读取的栅格通道。
+                // 读取这些像素即可导出，忽略附加的矢量描述，避免阻断整份 PSD。
             }
             s.Position=block;
         }
         s.Position=end;
+        rec.Skip|=group;
         if(!rec.Skip && unsupported!=null) throw new NotSupportedException("请先栅格化或隐藏该图层（"+unsupported+"）：" + it.Name);
         rec.Skip|=it.W==0 || it.H==0;
         if(!rec.Skip && (mask!=0 || clip!=0 || opacity!=255 || blend!=0x6e6f726d))
