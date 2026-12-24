@@ -11,7 +11,7 @@ public sealed partial class ExportPanel
     const int DefaultIndex = 0, FirstUserIndex = 1;
     const int NameLimit = 32;
 
-    // The first nine values follow options.txt. A preset stores output mode instead of a directory.
+    // The first ten values follow options.txt. A preset stores output mode and padding switch instead of directories.
     sealed class Preset
     {
         public readonly string Name;
@@ -36,7 +36,8 @@ public sealed partial class ExportPanel
     {
         return new[] { width.Value.ToString(), ColorCode(), pad.Value.ToString(), skip.Checked ? "1" : "0",
             stroke.Checked ? "1" : "0", fixedCanvas.Checked ? "1" : "0", canvasWidth.Value.ToString(),
-            canvasHeight.Value.ToString(), fit.SelectedIndex.ToString(), outputMode.SelectedIndex.ToString() };
+            canvasHeight.Value.ToString(), fit.SelectedIndex.ToString(), outputMode.SelectedIndex.ToString(),
+            usePadding.Checked ? "1" : "0" };
     }
 
     static bool ValidName(string name)
@@ -47,10 +48,10 @@ public sealed partial class ExportPanel
     static bool ValidValues(string[] v)
     {
         int w, p, x, y, f;
-        return v.Length == 10 && int.TryParse(v[0], out w) && w >= 1 && w <= 64 &&
+        return v.Length == 11 && int.TryParse(v[0], out w) && w >= 1 && w <= 64 &&
             System.Text.RegularExpressions.Regex.IsMatch(v[1], @"\A[0-9A-F]{6}\z") &&
             int.TryParse(v[2], out p) && p >= 0 && p <= 128 &&
-            new[] { v[3], v[4], v[5], v[9] }.All(s => s == "0" || s == "1") &&
+            new[] { v[3], v[4], v[5], v[9], v[10] }.All(s => s == "0" || s == "1") &&
             int.TryParse(v[6], out x) && x >= 1 && x <= 8192 && int.TryParse(v[7], out y) && y >= 1 && y <= 8192 &&
             int.TryParse(v[8], out f) && f >= 0 && f <= 2 && (v[5] == "0" || Math.Min(x, y) > 2*p);
     }
@@ -61,6 +62,7 @@ public sealed partial class ExportPanel
         skip.Checked = v[3] == "1"; stroke.Checked = v[4] == "1"; fixedCanvas.Checked = v[5] == "1";
         canvasWidth.Value = int.Parse(v[6]); canvasHeight.Value = int.Parse(v[7]);
         fit.SelectedIndex = int.Parse(v[8]); outputMode.SelectedIndex = int.Parse(v[9]);
+        usePadding.Checked = v[10] == "1";
     }
 
     Panel BuildPresetBar()
@@ -95,6 +97,7 @@ public sealed partial class ExportPanel
                     string[] parts = line.Split('\t');
                     string name = parts[0];
                     var values = parts.Skip(1).ToArray();
+                    if (values.Length == 10) values = values.Concat(new[] { "1" }).ToArray();
                     if (!ValidName(name) || !ValidValues(values) || FindPreset(name) != null)
                         throw new InvalidDataException();
                     presets.Add(new Preset(name, values));
@@ -110,7 +113,7 @@ public sealed partial class ExportPanel
         RefreshPresets();
         presetList.SelectedIndexChanged += SelectPreset;
         foreach (var n in new[] { width, pad, canvasWidth, canvasHeight }) n.ValueChanged += MarkChanges;
-        foreach (var check in new[] { stroke, fixedCanvas, skip }) check.CheckedChanged += MarkChanges;
+        foreach (var check in new[] { stroke, fixedCanvas, skip, usePadding }) check.CheckedChanged += MarkChanges;
         hex.TextChanged += MarkChanges;
         fit.SelectedIndexChanged += MarkChanges;
         outputMode.SelectedIndexChanged += MarkChanges;
@@ -215,7 +218,13 @@ public sealed partial class ExportPanel
         try {
             File.WriteAllLines(temp, next.Select(PresetLine));
             if (File.Exists(file)) {
-                if (!File.ReadAllLines(file).SequenceEqual(presets.Select(PresetLine))) return false;
+                var current = File.ReadAllLines(file).Select(delegate(string line) {
+                    string[] parts = line.Split('\t');
+                    if (parts.Length == 11) return line;
+                    if (parts.Length == 10) return line + "\t1";
+                    return line;
+                });
+                if (!current.SequenceEqual(presets.Select(PresetLine))) return false;
                 File.Replace(temp, file, null);
             } else {
                 if (presets.Count > 0) return false;

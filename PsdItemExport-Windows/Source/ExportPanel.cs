@@ -15,6 +15,7 @@ public sealed partial class ExportPanel : UserControl
     readonly TextBox hex = new TextBox { Text = "#000000", MaxLength = 7, Name = "StrokeColor" };
     readonly CheckBox skip = new Ui.Check { Name = "SkipBackground", Text = "跳过铺满画布的完全不透明底层", Checked = true };
     readonly CheckBox stroke = new Ui.Check { Name = "UseStroke", Text = "外描边", Checked = true };
+    readonly CheckBox usePadding = new Ui.Check { Name = "UsePadding", Text = "透明留白", Checked = true };
     readonly CheckBox fixedCanvas = new Ui.Check { Name = "UseCanvas", Text = "固定画布" };
     readonly NumericUpDown canvasWidth = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 512, Name = "CanvasWidth" };
     readonly NumericUpDown canvasHeight = new NumericUpDown { Minimum = 1, Maximum = 8192, Value = 512, Name = "CanvasHeight" };
@@ -66,7 +67,8 @@ public sealed partial class ExportPanel : UserControl
         hex.EnabledChanged += delegate { colorBox.BackColor = hex.BackColor = hex.Enabled ? Color.White : Ui.Bg; };
         colorBox.Controls.AddRange(new Control[] { swatch, hex });
         style.Controls.Add(colorBox);
-        var padLabel = Caption(style, "透明留白", 18, 111, 87, 36);
+        usePadding.SetBounds(19, 111, 88, 36);
+        style.Controls.Add(usePadding);
         skip.SetBounds(19, 162, 295, 34);
         skip.ForeColor = Ui.Muted;
         style.Controls.Add(skip);
@@ -90,6 +92,7 @@ public sealed partial class ExportPanel : UserControl
             Ui.DrawIcon(e.Graphics, "info", Ui.Muted, new Rectangle(20,canvas.Height-39,16,16));
         };
         stroke.CheckedChanged += UpdateMode;
+        usePadding.CheckedChanged += UpdateMode;
         fixedCanvas.CheckedChanged += UpdateMode;
         fit.SelectedIndexChanged += UpdateMode;
         outputMode.Items.AddRange(new string[] { "直接导出，重名时询问", "总是新建文件夹" });
@@ -142,7 +145,7 @@ public sealed partial class ExportPanel : UserControl
             hBox.SetBounds(times.Right,61+space/3,half-times.Right-20,36);
             fit.SetBounds(108,111+space*2/3,room,36);
             stroke.Top = fixedCanvas.Top = times.Top = widthBox.Top;
-            padLabel.Top = fitLabel.Top = padBox.Top;
+            fitLabel.Top = padBox.Top;
             skip.Top = hint.Top = 162+space;
             hint.Width = half-50;
             directory.SetBounds(0, style.Bottom+14, total, 114+space/2);
@@ -253,6 +256,7 @@ public sealed partial class ExportPanel : UserControl
     void UpdateMode(object sender, EventArgs args)
     {
         width.Enabled = hex.Enabled = swatch.Enabled = stroke.Checked;
+        pad.Enabled = usePadding.Checked;
         canvasWidth.Enabled = canvasHeight.Enabled = fit.Enabled = fixedCanvas.Checked;
         hint.Text = !fixedCanvas.Checked ? "自动裁边，按内容大小加留白" :
             fit.SelectedIndex == 2 ? "原尺寸居中，超出留白范围的部分会裁掉" : "等比缩放，居中并保留四周留白";
@@ -276,6 +280,7 @@ public sealed partial class ExportPanel : UserControl
             var values = CaptureValues();
             Array.Copy(saved, values, saved.Length >= 10 ? 9 : 4);
             values[9] = saved.Length > 10 ? saved[10] : "0";
+            values[10] = saved.Length > 13 ? saved[13] : "1";
             if (saved.Length >= 10) {
                 SetOutput(saved[9]);
                 lastDirectory = saved.Length > 11 ? saved[11] : saved[9];
@@ -296,14 +301,16 @@ public sealed partial class ExportPanel : UserControl
                 values = File.ReadAllLines(settings);
                 if (values.Length >= 10) {
                     int oldLength = values.Length;
-                    if (oldLength < 12) Array.Resize(ref values, 12);
+                    if (oldLength < 14) Array.Resize(ref values, 14);
                     if (oldLength < 11) values[10] = "0";
+                    if (oldLength < 14) values[13] = "1";
                 } else values = null;
             }
             if (values == null) {
                 values = CaptureValues();
-                Array.Resize(ref values, 13);
+                Array.Resize(ref values, 14);
                 if (!ValidColor()) values[1] = "000000";
+                values[13] = values[10];
                 values[10] = values[9];
                 values[12] = active == defaultPreset ? "" : active.Name;
             }
@@ -360,7 +367,7 @@ public sealed partial class ExportPanel : UserControl
         var source = context.FilePath;
         if (!File.Exists(source)) { status.Text = "请先选择有效的 PSD 文件。"; return; }
         if (stroke.Checked && !ValidColor()) { status.Text = "请填写六位颜色值，例如 #2463EB。"; hex.Focus(); return; }
-        int w = (int)width.Value, p = (int)pad.Value;
+        int w = (int)width.Value, p = usePadding.Checked ? (int)pad.Value : 0;
         bool background = skip.Checked;
         bool outlined = stroke.Checked, fixedSize = fixedCanvas.Checked;
         string rgb = ValidColor() ? ColorCode() : "000000";

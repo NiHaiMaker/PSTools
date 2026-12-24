@@ -151,6 +151,14 @@ try {
         $appInfo.GetField('ReleaseNotes').GetValue($null).Contains('下载检查')) 'Embedded release information is available'
     $number = Get-VisibleChild $window ([Windows.Forms.NumericUpDown])
     Assert-UiResult ($null -ne $number) 'Export parameters visible'
+    $paddingSwitch = $window.Controls.Find('UsePadding', $true)[0]
+    $paddingInput = $window.Controls.Find('PaddingWidth', $true)[0]
+    Assert-UiResult ($paddingSwitch.Checked -and $paddingInput.Enabled) 'Padding is an independently enabled feature'
+    $paddingSwitch.Checked = $false
+    [Windows.Forms.Application]::DoEvents()
+    Assert-UiResult (!$paddingInput.Enabled) 'Disabled padding turns off its value input'
+    $paddingSwitch.Checked = $true
+    [Windows.Forms.Application]::DoEvents()
     $value = if ($number.Value -lt $number.Maximum) { $number.Value + 1 } else { $number.Value - 1 }
     $number.Value = $value
 
