@@ -146,8 +146,9 @@ try {
     $versionLog = $window.Controls.Find('VersionLog', $true)[0]
     Assert-UiResult ($versionLog.Visible -and $versionLog.CanSelect) 'Version log entry is available'
     $appInfo = $assembly.GetType('AppInfo', $true)
-    Assert-UiResult ($appInfo.GetField('Version').GetValue($null) -eq '2.4.2' -and
-        $appInfo.GetField('ReleaseNotes').GetValue($null).Contains('检查更新')) 'Embedded release information is available'
+    Assert-UiResult ($appInfo.GetField('Version').GetValue($null) -eq '0.0.1' -and
+        $appInfo.GetField('ReleaseNotes').GetValue($null).Contains('开发版') -and
+        $appInfo.GetField('ReleaseNotes').GetValue($null).Contains('下载检查')) 'Embedded release information is available'
     $number = Get-VisibleChild $window ([Windows.Forms.NumericUpDown])
     Assert-UiResult ($null -ne $number) 'Export parameters visible'
     $value = if ($number.Value -lt $number.Maximum) { $number.Value + 1 } else { $number.Value - 1 }

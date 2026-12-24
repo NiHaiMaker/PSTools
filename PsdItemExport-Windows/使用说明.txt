@@ -1,4 +1,4 @@
-物品快速导出 2.4.2
+物品快速导出 0.0.1
 
 双击 PSTools.exe，在左侧选「物品快速导出」。
 需要 Windows x64 与 .NET Framework 4.8。无需 Photoshop，不安装动作，不改动原稿。
