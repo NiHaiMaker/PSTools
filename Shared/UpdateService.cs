@@ -47,6 +47,9 @@ internal static class UpdateService
 
     public static async Task<UpdateInfo> GetLatestAsync()
     {
+        // .NET Framework 4.8 may inherit an older process default on some Windows installations.
+        // GitHub requires TLS 1.2 or newer for the API request.
+        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         using (var client = new WebClient()) {
             client.Encoding = Encoding.UTF8;
             client.Headers[HttpRequestHeader.UserAgent] = "PSTools/" + AppInfo.Version;
